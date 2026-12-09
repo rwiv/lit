@@ -1,0 +1,24 @@
+resource_types:
+  - use: default/des
+  - use: default/adr
+  - use: default/doc
+  - use: default/ops
+  - use: default/man
+
+unit_types:
+  - use: default/ac
+  - use: default/imp
+  - use: default/tbd
+  - use: default/asm
+  - use: default/rsk
+
+labels:
+  - use: default/dependency
+
+relations:
+  - use: default/resource-all
+  - use: default/unit-all
+  - use: default/code-ac
+
+queries:
+  - use: default/*

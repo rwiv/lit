@@ -1,0 +1,17 @@
+application:
+  languages: ["typescript"]
+  interfaces: ["gui", "cli"]
+  # platforms: ["desktop"]
+  os: ["macos", "windows"]
+development:
+  frontend:
+    layered: true
+  testing:
+    integration:
+      restricted: true
+design:
+  artifacts:
+    enabled: true
+# tools:
+#   capi:
+#     is_producer: true
