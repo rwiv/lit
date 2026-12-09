@@ -93,7 +93,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 .lit/
 ├─ .gitignore                 # cache/ 제외
 ├─ project.yaml               # 프로젝트 설정
-├─ overview.md                # 프로젝트 개요(컨텍스트 조립에 사용)
+├─ project.md                 # 프로젝트 개요(컨텍스트 조립에 사용)
 ├─ schema/
 │  ├─ flow.yaml               # flow 스키마
 │  ├─ traits.yaml             # 트레잇 확장·커스텀 트레잇
@@ -220,15 +220,16 @@ integrations:
 | 예시 리소스 | `EX-` + base62 | `EX-8vR2` |
 | 트리거 작가 노트 | `NT-` + base62 | `NT-4kd2` |
 | 참고자료 마커 | `RF-` + base62 | `RF-2xQa` |
-| 대사 | `l:` + base62 | `l:7fK2a` |
-| 나레이션 | `n:` + base62 | `n:4Hk2p` |
-| 선택지 | `c:` + base62 | `c:2Lm8b` |
-| 게임플레이 블록 | `g:` + base62 | `g:9Pq1d` |
+| 대사 | `ln:` + base62 | `ln:7fK2a` |
+| 나레이션 | `nr:` + base62 | `nr:4Hk2p` |
+| 선택지 | `ch:` + base62 | `ch:2Lm8b` |
+| 게임플레이 블록 | `gp:` + base62 | `gp:9Pq1d` |
 
 - base62 길이는 `id.length`(기본 4)를 따른다. 원고 블록 ID는 개수가 많으므로 1자 더 길게 만든다.
 - ID는 프로젝트 전체에서 고유하다. 발급할 때 기존 ID와 충돌을 검사한다.
 - ID는 순서를 담지 않으며 바뀌지 않는다. 유닛을 다른 부모로 옮겨도 ID는 그대로다.
 - `TLP`, `MS`, `EX`, `NT`, `RF`는 예약 접두어라 flow 스키마의 단계 접두어로 사용할 수 없다.
+- 원고 블록 ID는 소문자 접두어와 콜론(`ln:`)을 사용해 대문자·하이픈 형식의 리소스 ID와 구분한다. 형식이 달라서 flow 단계 접두어와 충돌하지 않으므로 예약할 필요가 없다.
 
 ### 5.2 키
 
@@ -811,9 +812,9 @@ unit: SCN-7fK2
 number: 12
 presets:
   honest_rich:
-    choices: [c:2Lm8b]
+    choices: [ch:2Lm8b]
     values: { gold: 1200 }
-    gameplay: { g:9Pq1d: success }
+    gameplay: { gp:9Pq1d: success }
 ---
 (블록들)
 ```
@@ -836,13 +837,13 @@ presets:
 | 블록 | 문법 | ID |
 | --- | --- | --- |
 | 작가용 지문 | `(텍스트)` | 없음 |
-| 게임 내 나레이션 | `\| 텍스트` | `#n:` |
-| 대사 | `화자 > 청자1, 청자2: 텍스트` / `화자: 텍스트` | `#l:` |
+| 게임 내 나레이션 | `\| 텍스트` | `#nr:` |
+| 대사 | `화자 > 청자1, 청자2: 텍스트` / `화자: 텍스트` | `#ln:` |
 | 표정·연기 지시 | `화자(표정) [연기 지시] > 청자: 텍스트` | |
-| 선택지 | `* 텍스트` + 들여쓴 내용. 조건부 선택지는 `* 텍스트 ? 조건` | `#c:` |
+| 선택지 | `* 텍스트` + 들여쓴 내용. 조건부 선택지는 `* 텍스트 ? 조건` | `#ch:` |
 | 조건 분기 | `? 조건` / `? else` + 들여쓴 내용 | |
 | 합류 | `-` | |
-| 게임플레이 | `[gameplay] 설명` + `on 이벤트:` + `-> 결과` | `#g:` |
+| 게임플레이 | `[gameplay] 설명` + `on 이벤트:` + `-> 결과` | `#gp:` |
 | effect | `{식; 식}` | |
 | 커맨드 | `@이름(인자)` | |
 | 결과 지정 | `=> outcome` | |
@@ -850,40 +851,40 @@ presets:
 
 ```
 (비 내리는 항구. 앨리스가 우산 없이 서 있다.)
-| 빗소리가 점점 거세진다.  #n:4Hk2p
-alice > bob: 오랜만이네.  #l:7fK2a
-bob(angry) [낮게] > alice: …왜 돌아왔어?  #l:7fK3c
+| 빗소리가 점점 거세진다.  #nr:4Hk2p
+alice > bob: 오랜만이네.  #ln:7fK2a
+bob(angry) [낮게] > alice: …왜 돌아왔어?  #ln:7fK3c
 
-* 사실대로 말한다  #c:2Lm8b
+* 사실대로 말한다  #ch:2Lm8b
   {alice~>bob.trust += 1}
-  alice > bob: 너를 찾으러 왔어.  #l:7fK4d
-* 얼버무린다  #c:2Lm9e
+  alice > bob: 너를 찾으러 왔어.  #ln:7fK4d
+* 얼버무린다  #ch:2Lm9e
   {lied = true}
-  alice > bob: 그냥, 지나가다가.  #l:7fK5f
+  alice > bob: 그냥, 지나가다가.  #ln:7fK5f
 -
 
 ? alice~>bob.trust >= 3
-  bob > alice: …들어와. 비 맞지 말고.  #l:7fK6g
+  bob > alice: …들어와. 비 맞지 말고.  #ln:7fK6g
   => trusted
 ? else
-  bob: 마음대로 해.  #l:7fK7h
+  bob: 마음대로 해.  #ln:7fK7h
   => doubted
 ```
 
 ```
-alice > bob: 뒤를 맡아 줘.  #l:3aF1q
+alice > bob: 뒤를 맡아 줘.  #ln:3aF1q
 @start_battle(wolves)
-[gameplay] 늑대 10마리 처치  #g:9Pq1d
+[gameplay] 늑대 10마리 처치  #gp:9Pq1d
   on wolves_left_3:
-    bob > alice: 세 마리 남았어!  #l:3aF2r
+    bob > alice: 세 마리 남았어!  #ln:3aF2r
   on hp_low:
-    alice: 조금만 더…  #l:3aF3s
-    alice: 아직 안 끝났어.  #l:3aF4t
+    alice: 조금만 더…  #ln:3aF3s
+    alice: 아직 안 끝났어.  #ln:3aF4t
   -> success
-    alice > bob: 끝났네.  #l:3aF5u
+    alice > bob: 끝났네.  #ln:3aF5u
     => won
   -> failed
-    bob > alice: 일단 물러나자!  #l:3aF6v
+    bob > alice: 일단 물러나자!  #ln:3aF6v
     => lost
 ```
 
@@ -959,7 +960,7 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
   | `{ recent: N }` | 경로상 직전 N개 유닛의 summary |
   | `none` | 포함하지 않음 |
 
-- 항상 포함: 프로젝트 개요(`overview.md`), flow 스키마 단계 설명, 현재 유닛 전문, 조상 summary, 자식 summary
+- 항상 포함: 프로젝트 개요(`project.md`), flow 스키마 단계 설명, 현재 유닛 전문, 조상 summary, 자식 summary
 - 관련 정보:
   - cast, entities, location 엔티티 요약
   - 현재 타임라인 포인트에서 유효한 relationship phase와 방향별 summary
@@ -975,7 +976,7 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
 ```yaml
 # refs.yaml
 - id: RF-2xQa
-  source: l:7fK3c
+  source: ln:7fK3c
   targets: [alice~bob, tone:tense]
   note: 둘의 어색한 거리감이 잘 드러나는 대사
 ```
@@ -1003,8 +1004,8 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
 
 ```yaml
 # i18n/en/MS-3kQ9.yaml
-l:7fK2a: { text: "Long time no see.", src: 9f3a1c, status: reviewed }
-c:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
+ln:7fK2a: { text: "Long time no see.", src: 9f3a1c, status: reviewed }
+ch:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
 ```
 
 - 구조는 원문 원고에만 있고, 번역은 텍스트 ID를 키로 하는 언어별 테이블에 저장한다.
@@ -1073,8 +1074,8 @@ c:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
   "lang": "ko",
   "inputs": [
     { "pick": "SCN-7fK2" },
-    { "choose": "c:2Lm8b" },
-    { "gameplay": "g:9Pq1d", "result": "success" },
+    { "choose": "ch:2Lm8b" },
+    { "gameplay": "gp:9Pq1d", "result": "success" },
     { "set": { "gold": 1200 } }
   ],
   "expect": {
