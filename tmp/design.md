@@ -866,8 +866,8 @@ quest_progress:
 
 | 방법 | 내용 |
 | --- | --- |
-| 컨텍스트 범위 제한 | `lit ctx`는 현재 유닛과 관련된 변수만 포함한다. cast 엔티티 변수, cast 간 relationship 변수, 현재 플롯 변수, 주변 link·원고가 읽고 쓰는 변수, 참조된 외부 변수가 대상이다. struct는 필드 목록과 함께 묶어 보여 준다 |
-| 조회 | `lit var ls --owner alice`, `lit var search "신뢰"`(설명 기반), `lit var usage alice~>bob.trust`(읽고 쓰는 위치), `lit var impact alice~>bob.trust`(영향, 20.2) |
+| 컨텍스트 범위 제한 | `lit ctx`는 대상 유닛 시점에 관련 있는 변수만 포함 이유, 이 시점의 값과 함께 보여 준다(16.4) |
+| 조회 | `lit var ls --owner alice`, `lit var search "신뢰"`(설명 기반), `lit var usage alice~>bob.trust`(읽고 쓰는 위치), `lit var impact alice~>bob.trust`(영향, 20.2), `lit var at SCN-7fK2 --owner alice`(유닛 시점의 값, 16.4) |
 | 중복 방지 | `lit var add`는 이름·설명이 비슷한 기존 변수를 경고로 보여 준다 |
 | 로컬 변수 | 유닛 안에서만 쓰는 임시 값은 로컬 변수로 만들어 전역 목록을 늘리지 않는다 |
 | 정리 | `check`가 읽기만 하거나 쓰기만 하는 변수, 사용하지 않는 변수, 이후 읽는 곳이 없는 쓰기를 보고한다 |
@@ -1180,7 +1180,7 @@ lit ctx <유닛|섹션|반응 세트> [--playline <시나리오>] [--state <파�
   - cast, entities, location 엔티티 요약
   - 현재 타임라인 포인트에서 유효한 relationship phase와 방향별 summary, cast 간 호칭·말투
   - 다른 플롯의 진행 범위: 도달성 분석(20.1)으로 계산한, 이 유닛 시점에 다른 플롯이 진행했을 수 있는 범위(예: main은 ACT-2~ACT-4 중 하나)
-  - 관련 변수(13.5)
+  - 관련 변수(16.4)
   - 대상이 일치하는 참고자료 마커(cast 엔티티, cast 간 relationship, tone, 태그)
   - 원고에 등장하는 용어집 용어
   - `--lang` 지정 시 번역 상태
@@ -1191,7 +1191,8 @@ lit ctx <유닛|섹션|반응 세트> [--playline <시나리오>] [--state <파�
   - 그 밖의 엔티티와 relationship은 설명 요약만 포함하고 지침은 포함하지 않는다.
 - 시점 미정 유닛은 타임라인 포인트별로 달라지는 값(relationship phase, 호칭·말투, temporal 필드)을 모두 포함한다.
 - 반응 세트는 frontmatter `cast` 기준으로 엔티티, relationship, 지침을 조립한다.
-- 토큰 예산을 넘으면 멀리 떨어진 summary, 참고자료 순으로 줄인다.
+- 토큰 예산을 넘으면 멀리 떨어진 summary, 가능성 등급 변수(16.4), 참고자료 순으로 줄인다.
+- 선별이나 토큰 예산 때문에 뺀 항목은 결과 끝에 종류별 개수와 이어서 조회할 명령(`lit var at`, `lit unit show`, `lit ref ls` 등)을 안내한다. 에이전트는 필요하다고 판단할 때만 더 찾아본다.
 
 ### 16.2 참고자료 마커
 
@@ -1240,6 +1241,48 @@ lit search <질의> [--mode hybrid|text|semantic] [--kind <종류>]
 
 - 인덱스에 사용한 모델 ID를 기록하고, 설정의 모델과 다르면 전체를 다시 임베딩한다. 서로 다른 모델의 벡터는 비교할 수 없기 때문이다.
 - 임베딩 설정이 없거나 엔드포인트에 연결할 수 없으면 시맨틱 검색만 비활성화되고 전문 검색은 그대로 동작한다.
+
+### 16.4 관련 변수
+
+`lit ctx`는 변수 정의를 모두 넘기지 않고, 대상 유닛 시점에 관련 있는 변수만 골라 포함 이유와 이 시점의 값을 함께 보여 준다. 값은 도달성 분석(20.1)으로 계산한 가능한 값의 범위이며, `--playline`이나 `--state`를 지정하면 정확한 값이다.
+
+| 등급 | 포함 이유 | 기준 |
+| --- | --- | --- |
+| 직접 | 이 유닛이 다룸 | 이 유닛의 link `when`, 원고 조건, outcome effect, `on_enter`, `may_change`, `assumes`에 나오는 변수. 쓰기가 닿는 이후 읽기(20.2)를 함께 표시한다 |
+| 직접 | 값이 갈림 | 도달 경로에 따라 이 시점의 값이 둘 이상인 변수 |
+| 직접 | 확정 사실 | 모든 도달 경로에서 값이 같고, 그 값이 기본값과 다른 변수 |
+| 가능성 | 직전 유닛에서 변경 | 들어오는 link의 출발 유닛에서 쓰는 변수. `--playline`을 지정하면 플레이라인상의 직전 유닛(다른 플롯 유닛 포함)이 기준이다 |
+| 가능성 | 이후 유닛이 읽음 | 나가는 link의 도착 유닛 조건이 읽는 변수 중 이 유닛의 `may_change`에 없는 변수. 이 유닛에서 바꿔야 할 값을 놓쳤을 가능성을 알린다 |
+| 가능성 | 관련 엔티티 | `entities` 필드에 있는 엔티티의 변수 |
+
+```
+alice~>bob.trust  int 0~5  이 시점 2~4
+  - 이 유닛이 다룸(may_change). 쓰기가 닿는 곳: SCN-4hW1 조건
+gold  int 0~9999  이 시점 임의 값(외부 변수)
+  - 이 유닛이 다룸(link 조건)
+alice.secret_known  bool  이 시점 항상 true
+  - 확정 사실(SCN-1aB2에서 변경)
+old_key.found  bool  이 시점 true 또는 false
+  - 관련 엔티티
+  - 직전 유닛에서 변경(SCN-5gH6)
+
+생략: alice 변수 6개, main 플롯 변수 3개
+  → lit var at SCN-7fK2 --owner alice
+```
+
+- "값이 갈림"과 "확정 사실"은 cast 엔티티, cast 간 relationship, 현재 플롯의 변수로 한정한다. 다른 플롯의 진행 상태까지 섞이면 목록이 커지기 때문이다.
+- 모든 도달 경로에서 기본값 그대로인 변수는 "이 유닛이 다룸"에 해당하지 않으면 포함하지 않는다. 과거부터 이어져 왔지만 대상 유닛과 상관없는 변수 대부분이 이 조건으로 빠진다.
+- 한 변수에 이유가 여럿이면 모두 표시한다. struct는 필드 목록과 함께 묶어 보여 준다.
+- 외부 변수이거나 다른 플롯이 바꿀 수 있어 값의 범위가 넓어진 변수는 그 이유(외부 변수, `main` 플롯이 바꿀 수 있음 등)를 함께 표시한다.
+
+선별에서 빠진 변수는 `lit var at`으로 조회한다.
+
+```
+lit var at <유닛> [변수...] [--owner <소유자>] [--playline <시나리오> | --state <파일>] [--explain]
+```
+
+- 임의의 변수에 대해 유닛 진입 시점에 가능한 값을 보여 준다. 값의 범위가 넓어진 이유는 ctx와 같은 방식으로 표시한다.
+- `--explain`을 지정하면 값마다 마지막으로 쓴 위치를 보여 준다. 변수 영향(20.2)과 같은 쓰기-읽기 추적을 사용한다.
 
 ## 17. 다국어
 
@@ -1673,7 +1716,7 @@ lit hook install
 lit plot      add | ls | show | promote
 lit unit      add | mv | rm | ls | show
 lit link      add | rm | canon | push-down
-lit var       add | ls | search | usage | impact
+lit var       add | ls | search | usage | impact | at
 lit entity    add | rename | ls | show
 lit rel       add | ls | show
 lit tlp       add | mv | ls
