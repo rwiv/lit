@@ -65,7 +65,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 | 원고 그룹 | 상위 단계 유닛 기준으로 원고 섹션을 묶은 단위 |
 | 블록 | 원고 섹션을 구성하는 요소(대사, 나레이션, 선택지 등) |
 | 프리셋 | 원고 섹션 안의 분기 선택을 고정한 조합 |
-| 작가 노트 | 작성 지침. 리소스에 직접 붙이거나 조건으로 트리거한다 |
+| 지침 | 작성할 때 따르는 지침. 설명과 분리해 저장하며, 특정 리소스(`target`)나 조건(`when`)으로 대상을 정한다 |
 | 참고자료 마커 | 에이전트가 참고할 리소스를 대상에 연결한 표시 |
 | 예시 리소스 | 실제 원고가 아닌 참고 전용 원고 |
 | 용어집 | 고유명사·세계관 용어의 표기와 번역 |
@@ -83,9 +83,9 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 - 무결성은 커밋 흐름(4장)이 검증한다.
 - CLI는 현재 디렉터리에서 상위로 올라가며 `.lit/`을 찾아 프로젝트 루트를 정한다. 게임 프로젝트 루트에는 lit 파일을 만들지 않는다.
 - 파일은 임시 파일에 쓴 뒤 rename하는 원자적 쓰기로 저장한다.
-- lit은 YAML 파일, 마크다운 frontmatter, 원고를 표준 서식으로 직렬화한다. YAML 주석은 보존하지 않으며, 설명이 필요한 내용은 `description`이나 notes 필드에 작성한다. 마크다운 본문은 그대로 보존한다.
+- lit은 YAML 파일, 마크다운 frontmatter, 원고를 표준 서식으로 직렬화한다. YAML 주석은 보존하지 않으며, 설명이 필요한 내용은 `description` 필드에 작성한다. 마크다운 본문은 그대로 보존한다.
 - 리소스 하나는 파일 하나다. 내러티브 유닛도 단계와 상관없이 유닛마다 파일 하나를 사용한다.
-- 마크다운 리소스는 YAML frontmatter에 메타데이터를, 본문에 body를 담는다. 본문의 `## Notes` 섹션은 작가 노트로 해석한다.
+- 마크다운 리소스는 YAML frontmatter에 메타데이터를, 본문에 body(설명)를 담는다.
 
 ### 3.2 디렉터리
 
@@ -112,7 +112,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 ├─ timeline.yaml
 ├─ manuscripts/<section_id>.ms
 ├─ exemplars/<exemplar_id>.ms
-├─ notes/<note_id>.md         # 트리거 작가 노트
+├─ guidelines/<guideline_id>.md
 ├─ refs.yaml                  # 참고자료 마커
 ├─ glossary.yaml
 ├─ i18n/<lang>/<section_id>.yaml
@@ -218,7 +218,7 @@ integrations:
 | 타임라인 포인트 | `TLP-` + base62 | `TLP-k3Q1` |
 | 원고 섹션 | `MS-` + base62 | `MS-3kQ9` |
 | 예시 리소스 | `EX-` + base62 | `EX-8vR2` |
-| 트리거 작가 노트 | `NT-` + base62 | `NT-4kd2` |
+| 지침 | `GL-` + base62 | `GL-4kd2` |
 | 참고자료 마커 | `RF-` + base62 | `RF-2xQa` |
 | 대사 | `ln:` + base62 | `ln:7fK2a` |
 | 나레이션 | `nr:` + base62 | `nr:4Hk2p` |
@@ -228,7 +228,7 @@ integrations:
 - base62 길이는 `id.length`(기본 4)를 따른다. 원고 블록 ID는 개수가 많으므로 1자 더 길게 만든다.
 - ID는 프로젝트 전체에서 고유하다. 발급할 때 기존 ID와 충돌을 검사한다.
 - ID는 순서를 담지 않으며 바뀌지 않는다. 유닛을 다른 부모로 옮겨도 ID는 그대로다.
-- `TLP`, `MS`, `EX`, `NT`, `RF`는 예약 접두어라 flow 스키마의 단계 접두어로 사용할 수 없다.
+- `TLP`, `MS`, `EX`, `GL`, `RF`는 예약 접두어라 flow 스키마의 단계 접두어로 사용할 수 없다.
 - 원고 블록 ID는 소문자 접두어와 콜론(`ln:`)을 사용해 대문자·하이픈 형식의 리소스 ID와 구분한다. 형식이 달라서 flow 단계 접두어와 충돌하지 않으므로 예약할 필요가 없다.
 
 ### 5.2 키
@@ -306,7 +306,6 @@ levels:
 | body | 본문(마크다운) |
 | `tags` | 태그 |
 | `tlp` | 타임라인 포인트. 없으면 가장 가까운 조상의 것을 상속한다 |
-| notes | 작가 노트(본문 `## Notes`) |
 | `locals` | 유닛 로컬 변수 |
 | `on_enter` | 진입 effect |
 | `may_change` | outcome 없이 원고에서 바꿀 수 있는 변수 |
@@ -371,10 +370,6 @@ next:
 ---
 
 비 내리는 항구. 앨리스는 밥이 아직 자신을 원망한다고 생각한다. ...
-
-## Notes
-
-밥은 먼저 말을 걸지 않는다.
 ```
 
 ## 7. Link와 분기
@@ -535,10 +530,6 @@ summary: 항구 마을 출신의 견습 항해사.
 ---
 
 설정 본문 ...
-
-## Notes
-
-앨리스는 화가 나면 말수가 줄어든다.
 ```
 
 | 필드 | 의미 |
@@ -549,7 +540,7 @@ summary: 항구 마을 출신의 견습 항해사.
 | `fields` | 트레잇이 정의한 필드 값 |
 | `variables` | 트레잇 기본 변수 외의 엔티티 고유 변수 |
 | `tlp` | lore 엔티티의 타임라인 포인트 |
-| `tags`, `summary`, body, notes | |
+| `tags`, `summary`, body | 태그, 요약, 설명 |
 
 ### 10.2 트레잇
 
@@ -645,7 +636,7 @@ has_member: { label: 구성원, inverse: member }
 
 - 비대칭 종류를 phase에 사용할 때는 `subject`로 주체를 지정한다. 예: `{ type: mentor, subject: alice }`는 앨리스가 밥의 스승이라는 뜻이다.
 
-## 12. 태그, tone, 작가 노트
+## 12. 태그, tone, 지침
 
 ### 12.1 태그
 
@@ -663,14 +654,24 @@ protagonist: { scope: entity, traits: [character], description: 주인공 일행
 - tone 값은 `project.yaml`의 `tones`에 정의한 enum만 사용한다.
 - flow 스키마에서 `tone` 필드를 정의한 단계에만 붙일 수 있다.
 
-### 12.3 작가 노트
+### 12.3 지침
 
-- 직접 노트: 유닛, 엔티티의 본문 `## Notes` 섹션과 relationship의 `notes` 필드에 작성한다.
-- 트리거 노트: `notes/`에 작성하며 `when` 조건이 맞을 때 컨텍스트에 포함된다.
+- 지침은 작성할 때 따르는 지침이다. 설명(유닛·엔티티 본문)과 분리해 `guidelines/`에 저장한다. 설명만 필요한 대부분의 조회에서 지침을 읽지 않게 하기 위해서다.
+- 지침은 `target`(특정 리소스)이나 `when`(조건) 중 하나로 대상을 정한다.
 
 ```markdown
 ---
-id: NT-4kd2
+id: GL-8sQe
+title: 앨리스 말투
+target: [alice]
+---
+
+화가 나면 말수가 줄어든다. 존댓말은 쓰지 않는다.
+```
+
+```markdown
+---
+id: GL-4kd2
 title: 재회 장면 지침
 when:
   levels: [scene]
@@ -681,18 +682,23 @@ when:
 재회 장면에서는 과거 사건을 대사로 직접 설명하지 않는다. ...
 ```
 
-| 조건 필드 | 일치 기준 |
-| --- | --- |
-| `levels` | 대상 유닛의 단계 |
-| `tags` | 대상 유닛의 태그 |
-| `tone` | 대상 유닛의 tone |
-| `traits` | cast·entities에 해당 트레잇 엔티티가 있음 |
-| `cast` | cast에 해당 캐릭터가 있음 |
-| `speakers` | 원고에서 해당 캐릭터가 말함 |
-| `language` | 컨텍스트 조립 언어(`--lang`) |
+- `target`에는 유닛, 엔티티, relationship을 여러 개 지정할 수 있다.
+- `when` 조건 필드:
+
+  | 조건 필드 | 일치 기준 |
+  | --- | --- |
+  | `levels` | 대상 유닛의 단계 |
+  | `tags` | 대상 유닛의 태그 |
+  | `tone` | 대상 유닛의 tone |
+  | `traits` | cast·entities에 해당 트레잇 엔티티가 있음 |
+  | `cast` | cast에 해당 캐릭터가 있음 |
+  | `speakers` | 원고에서 해당 캐릭터가 말함 |
+  | `language` | 컨텍스트 조립 언어(`--lang`) |
 
 - 필드끼리는 AND, 목록 안에서는 OR로 판정한다.
-- 캐릭터별·언어별 말투 가이드는 `speakers` + `language` 조합의 트리거 노트로 작성한다.
+- 캐릭터별·언어별 말투 가이드는 `when`의 `speakers`와 `language` 조합으로 작성한다.
+- 특정 리소스에 걸리는 지침은 `lit guideline ls --target alice`로 조회한다.
+- 컨텍스트에 포함하는 규칙은 16.1을 따른다.
 
 ## 13. 변수
 
@@ -947,7 +953,7 @@ alice > bob: 뒤를 맡아 줘.  #ln:3aF1q
 ### 16.1 컨텍스트 조립
 
 ```
-lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang <언어>] [--budget <토큰>]
+lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang <언어>] [--budget <토큰>] [--no-guidelines]
 ```
 
 - 경로는 기본적으로 해당 플롯의 정사다. 세계선이나 state를 지정하면 해당 경로를 따른다.
@@ -965,10 +971,14 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
   - cast, entities, location 엔티티 요약
   - 현재 타임라인 포인트에서 유효한 relationship phase와 방향별 summary
   - 관련 변수(13.5)
-  - 트리거된 작가 노트
   - 대상이 일치하는 참고자료 마커(cast 엔티티, cast 간 relationship, tone, 태그)
   - 원고에 등장하는 용어집 용어
-  - `--lang` 지정 시 말투 가이드와 번역 상태
+  - `--lang` 지정 시 번역 상태
+- 지침은 기본적으로 다음만 포함한다. `--no-guidelines`를 지정하면 모두 제외한다.
+  - 작성 대상 유닛·섹션을 `target`으로 하는 지침
+  - 작성 대상과 `when` 조건이 일치하는 지침
+  - cast 캐릭터를 `target`으로 하는 지침(대사 작성에 필요한 말투 지침)
+  - 그 밖의 엔티티와 relationship은 설명 요약만 포함하고 지침은 포함하지 않는다.
 - 토큰 예산을 넘으면 멀리 떨어진 summary, 참고자료 순으로 줄인다.
 
 ### 16.2 참고자료 마커
@@ -978,18 +988,18 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
 - id: RF-2xQa
   source: ln:7fK3c
   targets: [alice~bob, tone:tense]
-  note: 둘의 어색한 거리감이 잘 드러나는 대사
+  description: 둘의 어색한 거리감이 잘 드러나는 대사
 ```
 
 - 원본: 원고 블록, 원고 섹션, 유닛, 예시 리소스
-- 대상: 엔티티, relationship, tone, 태그, 트리거 노트
+- 대상: 엔티티, relationship, tone, 태그, 지침
 - 원본이 사라지면 오류, 원본 텍스트가 바뀌면 리뷰 항목이 된다.
 
 ### 16.3 검색
 
 - `lit search <질의> [--semantic] [--kind <종류>]`
 - 전문 검색은 SQLite FTS5, 시맨틱 검색은 sqlite-vec와 다국어 임베딩을 사용한다.
-- 대상: 유닛 summary·body, 엔티티, relationship, 원고 블록, 노트, 예시 리소스
+- 대상: 유닛 summary·body, 엔티티, relationship, 원고 블록, 지침, 예시 리소스
 - 인덱스는 파일 해시를 기준으로 커밋·조회 시점에 증분 갱신한다.
 
 ## 17. 다국어
@@ -998,7 +1008,7 @@ lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang 
 
 - 원문 언어 하나와 대상 언어 여러 개를 `project.yaml`에 지정한다.
 - 번역 대상: 원고의 노출 블록(대사, 나레이션, 선택지, 바크), 엔티티 표시 이름(용어집)
-- 번역하지 않는 것: 작가용 지문, 게임플레이 설명, 유닛 summary·body, 엔티티 body, 작가 노트
+- 번역하지 않는 것: 작가용 지문, 게임플레이 설명, 유닛 summary·body, 엔티티 body, 지침
 
 ### 17.2 번역 테이블
 
@@ -1020,7 +1030,7 @@ ch:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
   entity: gensokyo
   translations: { en: Gensokyo, ja: 幻想郷 }
   forbidden: [환상 향]
-  note: 고유명사. 의미를 풀어 번역하지 않는다.
+  description: 고유명사. 의미를 풀어 번역하지 않는다.
 ```
 
 - 엔티티의 표시 이름과 별칭은 `entity`로 연결된 항목을 사용한다. 항목이 없는 엔티티 이름은 번역이 없는 항목으로 취급한다.
@@ -1121,7 +1131,7 @@ ch:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
 | 분류 | 항목 |
 | --- | --- |
 | 파일·스키마 | 문법, 필드 타입, 키 형식, 예약 접두어, 포맷 버전 |
-| 참조 | 유닛, 엔티티, relationship, 타임라인 포인트, 변수, 커맨드, 이벤트, 태그 적용 범위, 노트, 마커 |
+| 참조 | 유닛, 엔티티, relationship, 타임라인 포인트, 변수, 커맨드, 이벤트, 태그 적용 범위, 지침, 마커 |
 | 구조 | 포함 트리, 형제 단계 일치, 필수 단계, link 순환, 단계 간 규칙, 조건 기록 위치 |
 | 분기 | 정사 1줄 규칙, 분기 누락, 만족할 수 없는 조건, 도달할 수 없는 유닛, 사용되지 않는 outcome |
 | 변수 | 읽기만 하는 변수(외부 변수 제외), 쓰기만 하는 변수, 미사용 변수, 이름 공간 충돌, 기본값 범위 |
@@ -1221,7 +1231,7 @@ core 주요 모듈:
 | --- | --- |
 | 사이드바 | 포함 관계 트리(플롯 > 단계별 유닛), 엔티티·relationship·변수 목록 |
 | 캔버스 | link DAG |
-| 상세 패널 | 선택한 리소스의 필드 편집, 이전·다음 유닛 목록 |
+| 상세 패널 | 선택한 리소스의 필드 편집, 이전·다음 유닛 목록, 해당 리소스에 걸리는 지침 |
 | 커밋 패널 | 변경 목록, 오류, 리뷰 항목 확인 처리, 애매한 ID 짝 선택 |
 
 ### 23.3 캔버스
@@ -1264,7 +1274,7 @@ core 주요 모듈:
 | 타임라인 뷰 | 타임라인 포인트 순서와 플롯라인 순서 비교. 드래그로 포인트 순서 변경, 독립 포인트 추가·편집 |
 | 엔티티·relationship·변수 편집 | 스키마에서 생성한 입력 폼. relationship은 phase와 방향별 영역을 편집하고, 변수는 사용처를 함께 보여 준다 |
 | 스키마 편집 | flow 스키마, 트레잇, struct 타입, 태그, relationship 종류, 커맨드, 이벤트, 자리표시자 편집 |
-| 작가 노트 편집 | 직접 노트 편집. 트리거 노트는 조건을 편집하고, 조건에 걸리는 유닛을 미리 보여 준다 |
+| 지침 편집 | `target`과 `when`을 편집하고, 조건에 걸리는 유닛을 미리 보여 준다 |
 | 참고자료 | 마커 목록과 대상별 보기 |
 | 용어집 | 용어, 언어별 번역, 금지 표기, 엔티티 연결 편집 |
 | 번역 뷰 | 언어별 번역 상태 표, 원문과 번역을 나란히 보며 편집, 낡은 번역 필터 |
@@ -1286,7 +1296,7 @@ lit entity    add | rename | ls | show
 lit rel       add | ls | show
 lit tlp       add | mv | ls
 lit ms        add | parse | render | diff
-lit note      add | ls
+lit guideline add | ls
 lit ref       add | mv | ls
 lit glossary  add | ls
 lit i18n      status
