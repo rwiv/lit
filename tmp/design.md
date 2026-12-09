@@ -129,7 +129,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 - lit은 쓰기 직전에 파일이 마지막으로 읽은 내용과 같은지 해시로 확인하고, 그사이 다른 쪽(GUI, 에이전트, 다른 CLI 명령)이 파일을 바꿨으면 덮어쓰지 않고 충돌로 처리한다. GUI는 사용자가 선택하게 하고(22.4), CLI 명령은 실패한다. 원자적 쓰기는 깨진 파일만 막으므로, GUI의 디바운스 저장이 에이전트가 같은 파일에 한 편집을 덮어쓰는 문제는 이 확인으로 막는다.
 - 기기별 설정(임베딩 엔드포인트 등)은 프로젝트가 아니라 사용자 설정 `~/.config/lit/config.yaml`에 저장한다.
 - lit은 YAML 파일, 마크다운 frontmatter, 원고를 표준 서식으로 직렬화한다. 모든 텍스트는 유니코드 NFC로 정규화한다. NFD로 저장된 텍스트는 해시가 달라져 번역 낡음 판정, 용어집 검사, 대사 ID 짝 찾기가 어긋나기 때문이다. YAML 주석은 보존하지 않으며, 설명이 필요한 내용은 `description` 필드에 작성한다. 마크다운 본문은 그대로 보존한다.
-- 리소스 하나는 파일 하나다. 플롯 유닛도 계층과 상관없이 유닛마다 파일 하나를 사용한다.
+- 리소스 하나는 파일 하나다. 플롯 유닛도 계층과 상관없이 유닛마다 파일 하나를 사용한다. 단, 항목이 작고 수가 많은 리소스(타임라인 포인트, ref, 용어집 항목)는 샤드 파일 하나에 여러 항목을 담는다(3.2).
 - 리소스가 수천 개로 늘어날 수 있는 디렉터리는 샤드 디렉터리로 나눈다(3.2). 에이전트나 사람이 실수로 디렉터리 목록을 열어도 출력이 수천 줄로 늘어나지 않게 하기 위해서다. 샤드는 ID나 키만으로 정해지므로 ID나 키로 경로를 계산할 수 있고(유닛은 플롯 키도 필요하다), 유닛을 다른 부모로 옮겨도 파일은 움직이지 않는다.
 - 마크다운 리소스는 YAML frontmatter에 메타데이터를, 본문에 body(설명)를 담는다.
 
@@ -157,7 +157,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 ├─ plots/misc/units/<shard>/<unit_id>.md # 미분류 플롯(plot.yaml 없음)
 ├─ entities/<shard>/<entity_key>.md
 ├─ relationships/<shard>/<a>~<b>.yaml # 두 키를 사전순 정렬
-├─ timeline.yaml
+├─ timeline/<shard>.yaml       # 타임라인 포인트
 ├─ manuscripts/<shard>/<section_id>.ms
 ├─ drafts/<shard>/<section_id>.md # 원고 초고(작업용)
 ├─ reactions/<shard>/<set_id>.ms # reaction set
@@ -165,14 +165,14 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 ├─ exemplars/<shard>/<exemplar_id>.ms
 ├─ guidelines/<shard>/<guideline_id>.md
 ├─ assertions.yaml            # assertion
-├─ refs.yaml                  # ref
+├─ refs/<shard>.yaml           # ref
 ├─ comments.yaml              # 코멘트
-├─ glossary.yaml
+├─ glossary/<shard>.yaml       # 용어집
 ├─ i18n/<lang>/<shard>/<resource_id>.yaml # 원고 섹션, reaction set, 텍스트 문서의 번역
-├─ i18n/<lang>/fields.yaml    # 번역 대상 필드와 표시 이름 변형의 번역
+├─ i18n/<lang>/fields/<shard>.yaml # 번역 대상 필드와 표시 이름 변형의 번역
 ├─ scripts/<name>.js          # JS 조건
 ├─ scenarios/<name>.json
-├─ reviews.yaml               # 리뷰 기록(audit 기록 포함)
+├─ reviews/<shard>.yaml        # 리뷰 기록(audit 기록 포함)
 ├─ suppressions.yaml          # 진단 억제
 ├─ locks.yaml                 # 제작 락
 ├─ compat.yaml                # 출시 태그, 이름 변경·대체 기록
@@ -182,7 +182,8 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 
 - `<shard>`는 ID 랜덤 부분(5.1)의 첫 글자다. 예: `texts/p/TX-p7w1.ms`, `plots/main/units/f/SCN-f7k2.md`.
 - 키 이름 파일(엔티티, relationship)의 `<shard>`는 키의 첫 글자다. relationship은 정렬한 두 키 중 앞 키를 사용한다. 예: `entities/a/alice.md`, `relationships/a/alice~bob.yaml`.
-- 랜덤 부분과 키는 모두 소문자 알파벳으로 시작하므로 샤드 디렉터리는 `a`~`z` 중 하나다.
+- 여러 항목을 담는 샤드 파일(`timeline/<shard>.yaml` 등)의 `<shard>`는 항목 ID 랜덤 부분의 첫 글자다. 리뷰 기록은 대상, 번역 대상 필드는 소유자의 ID 랜덤 부분이나 키의 첫 글자를 사용한다. 예: `timeline/k.yaml`(TLP-k3q1), `i18n/en/fields/o.yaml`(`old_key.flavor`).
+- 랜덤 부분과 키는 모두 소문자 알파벳으로 시작하므로 샤드 디렉터리와 샤드 파일은 `a`~`z` 중 하나다.
 
 ### 3.3 project.yaml
 
@@ -231,8 +232,8 @@ integrations:
 
 - 커밋은 ID 삽입과 서식 정리로 파일을 수정할 수 있다. GUI는 변경을 다시 불러오고, 에이전트는 다음 편집 전에 파일을 다시 읽는다.
 - 리소스 단위로 커밋할 수 있어서 GUI와 에이전트가 동시에 작업할 때 상대가 작업 중인 변경을 함께 커밋하지 않는다.
-- 커밋 범위는 리소스 ID·키나 파일 경로로 지정한다. 여러 항목을 담은 파일(`variables.yaml`, `timeline.yaml`, `locks.yaml` 등)은 파일 전체를 한 단위로 커밋한다.
-- 관리 기록 파일(`reviews.yaml`, `suppressions.yaml`, `comments.yaml`)과 초고(15.14)는 커밋 대상이 아니다. 관리 기록 파일은 lit 명령과 GUI가 바로 기록한다.
+- 커밋 범위는 리소스 ID·키나 파일 경로로 지정한다. 여러 항목을 담은 파일(`variables.yaml`, `locks.yaml`, 샤드 파일 등)은 파일 전체를 한 단위로 커밋한다.
+- 관리 기록 파일(리뷰 기록 `reviews/`, `suppressions.yaml`, `comments.yaml`)과 초고(15.14)는 커밋 대상이 아니다. 관리 기록 파일은 lit 명령과 GUI가 바로 기록한다.
 - 커밋은 프로젝트 단위 잠금으로 한 번에 하나만 실행한다. GUI와 에이전트가 동시에 커밋해도 스냅샷 갱신이 섞이지 않는다.
 - 조회 명령(`ctx`, `play`, `search` 등)은 현재 파일을 기준으로 동작하며, 커밋되지 않은 변경이 있으면 경고를 표시한다. `--committed`를 지정하면 스냅샷 기준으로 조회한다.
 - `lit status`는 커밋되지 않은 변경과 남은 `review`를 보여 준다.
@@ -274,10 +275,10 @@ integrations:
 | 원고 승인(15.13) | 승인 당시의 노출 블록 텍스트 |
 | 합류·진행 순서 audit(16.5) | audit 입력 |
 
-- `review` 확인 기록은 `reviews.yaml`에 (대상, 의존 대상, 확인 당시 의존 대상의 해시)로 저장한다. 의존 대상의 현재 해시가 기록과 다르면 `review`가 된다. 기록이 없는 대상은 처음 커밋될 때 그 시점의 해시로 기록한다.
+- `review` 확인 기록은 리뷰 기록(`reviews/<shard>.yaml`)에 (대상, 의존 대상, 확인 당시 의존 대상의 해시)로 저장한다. 의존 대상의 현재 해시가 기록과 다르면 `review`가 된다. 기록이 없는 대상은 처음 커밋될 때 그 시점의 해시로 기록한다.
 - `lit review ls`로 남은 `review`를 조회하고, 반영을 마친 대상은 `lit review ack <대상...>`(GUI의 확인 처리)로 확인한다. 대상을 고쳐도 확인하기 전까지는 `review`가 남는다.
-- 번역 항목은 원문 해시를 자체적으로 저장하므로(17.2) `reviews.yaml`을 사용하지 않는다. 다시 번역하거나 확인하면 `src`가 현재 원문 해시로 갱신된다.
-- 음성은 kit 매니페스트의 텍스트 해시와 비교한다. 문장부호만 고친 경우처럼 다시 녹음하지 않고 유지하려면 확인하며, 이때 (대사 ID, 언어, 현재 텍스트 해시)를 `reviews.yaml`에 기록한다.
+- 번역 항목은 원문 해시를 자체적으로 저장하므로(17.2) 리뷰 기록을 사용하지 않는다. 다시 번역하거나 확인하면 `src`가 현재 원문 해시로 갱신된다.
+- 음성은 kit 매니페스트의 텍스트 해시와 비교한다. 문장부호만 고친 경우처럼 다시 녹음하지 않고 유지하려면 확인하며, 이때 (대사 ID, 언어, 현재 텍스트 해시)를 리뷰 기록에 남긴다.
 
 ### 4.3 원고 ID 보정
 
@@ -337,6 +338,7 @@ integrations:
 | reaction set | `RX-` + 랜덤 부분 | `RX-t6b3` |
 | 텍스트 문서 | `TX-` + 랜덤 부분 | `TX-p7w1` |
 | 코멘트 | `CM-` + 랜덤 부분 | `CM-r2xa` |
+| 용어집 항목 | `TM-` + 랜덤 부분 | `TM-h3n8` |
 | 대사 | `ln:` + 랜덤 부분 | `ln:f7k2a` |
 | 지문 | `nr:` + 랜덤 부분 | `nr:h4k2p` |
 | 선택지 | `ch:` + 랜덤 부분 | `ch:l2m8b` |
@@ -353,8 +355,11 @@ integrations:
   - 같은 접두어에서 해당 길이로 만들 수 있는 ID의 절반 넘게 사용 중이면 1자 늘려 발급한다.
   - 읽을 때는 길이를 검사하지 않으므로 설정을 바꿔도 기존 ID는 그대로다.
 - ID는 프로젝트 전체에서 고유하다. 발급할 때 기존 ID와 충돌을 검사한다.
+- 리소스 ID는 lit만 발급한다. 새 리소스는 `add` 명령(`lit unit add` 등)으로 만들며, 에이전트가 ID를 직접 짓지 않는다. 직접 지은 ID는 앞서 본 ID를 흉내 내는 등 랜덤하지 않아 충돌과 샤드 쏠림이 생기고, 길이 연장 같은 발급 규칙도 적용되지 않기 때문이다.
+- 원고 블록은 ID 없이 작성하며, 커밋이나 `lit ms ids`(4.3)가 ID를 부여한다.
+- `check`는 ID 형식(접두어, 문자 규칙, 첫 글자)을 검사하며, 형식이 틀리면 `error`다.
 - ID는 순서를 담지 않으며 바뀌지 않는다. 유닛을 다른 부모로 옮겨도 ID는 그대로다.
-- `TLP`, `MS`, `EX`, `GL`, `RF`, `RX`, `TX`, `CM`은 예약 접두어라 계층 접두어로 사용할 수 없다.
+- `TLP`, `MS`, `EX`, `GL`, `RF`, `RX`, `TX`, `CM`, `TM`은 예약 접두어라 계층 접두어로 사용할 수 없다.
 - 원고 블록 ID는 소문자 접두어와 콜론(`ln:`)을 사용해 대문자·하이픈 형식의 리소스 ID와 구분한다. 형식이 달라서 계층 접두어와 충돌하지 않으므로 예약할 필요가 없다.
 
 ### 5.2 키
@@ -723,17 +728,21 @@ variables:
 ### 9.1 타임라인 포인트
 
 ```yaml
-# timeline.yaml
+# timeline/p.yaml
 - id: TLP-p8zr
   order: a0
   label: 환상향 성립
   body: 박리 결계가 세워져 바깥 세계와 분리된다. ...
+
+# timeline/k.yaml
 - id: TLP-k3q1
   order: a1
   label: 3년 전 겨울
 ```
 
-- `order`는 fractional indexing 키다. lit 내부용이며 사용자가 직접 수정하지 않는다. `lit tlp mv TLP-x --after TLP-y`로 위치를 바꾸고, 필요하면 lit이 키를 재조정한다.
+- 포인트는 ID 기준 샤드 파일(3.2)에 나뉘어 저장되므로 작중 시간 순서는 `order`로 정한다. `order`는 fractional indexing 키라서 어떤 두 키 사이에도 새 키를 만들 수 있고, 포인트를 넣거나 옮길 때 다른 포인트를 다시 쓰지 않는다.
+- `order`는 lit이 계산하며 직접 수정하지 않는다. 포인트 추가와 이동은 `lit tlp add --after|--before <TLP>`와 `lit tlp mv TLP-x --after|--before TLP-y`(GUI의 드래그 포함)로 한다. 형식이 틀렸거나 같은 키가 둘 이상이면 `check`가 `error`로 보고한다.
+- 순서대로 볼 때는 `lit timeline`을 사용한다(5.3).
 - `label`은 선택이며 작중 날짜나 "+3년" 같은 자유 텍스트다.
 - `body`는 선택이며 플롯 유닛과 독립된 포인트(세계관 사건, 유닛 기획 전의 역사 설계)에만 사용한다. 유닛을 가리키는 용도라면 비워 둔다.
 - 여러 유닛이 같은 포인트를 참조할 수 있다(동시에 일어나는 사건).
@@ -868,7 +877,7 @@ display_names:
 
 - 목록 순서대로 조건을 평가해 처음 만족하는 변형을 사용하고, 만족하는 변형이 없으면 `name`을 사용한다.
 - 게임이 화자 이름을 표시할 때 조건을 평가하므로 조건에는 게임에 내보내는 일반 변수를 사용한다.
-- 번역 키는 `<엔티티 키>.name.<key>`이며 번역 대상 필드와 같이 `i18n/<lang>/fields.yaml`에 저장한다.
+- 번역 키는 `<엔티티 키>.name.<key>`이며 번역 대상 필드와 같이 `i18n/<lang>/fields/<shard>.yaml`에 저장한다.
 - 이름 유출: 변형 조건이 참일 수 있는 위치의 노출 블록 텍스트에 `name`이나 `aliases`가 나오면 `warning`이다. 이름을 밝히는 블록은 그 앞에서 조건 변수를 바꾼다. 부분 문자열로 찾으므로 오탐은 진단 억제(4.2)로 처리한다.
 
 ## 11. Relationship
@@ -1156,6 +1165,7 @@ presets:
 
 - 원고 섹션은 플롯 유닛 하나에 대응한다. `manuscript.section.level`(기본은 기본 계층) 유닛에 대응하는 섹션이 최상위 섹션이고, 하위 섹션은 `manuscript.subsection.level` 유닛에 대응하며 `parent`로 상위 섹션을 가리킨다.
 - 섹션 하나는 파일 하나(`manuscripts/x/MS-xxxx.ms`)다.
+- 원고 섹션을 인자로 받는 명령(`lit ms`, `lit draft`, `lit lock` 등)은 대응 유닛 ID도 받아 해당 섹션을 찾는다. `lit unit show`는 대응 원고 섹션의 ID와 파일 경로를 함께 출력한다. 에이전트는 대개 유닛 ID를 알고 작업하므로, 섹션 ID를 따로 조회하지 않고 바로 원고를 다룰 수 있게 하기 위해서다.
 - 표시 이름(에피소드, 파트 등)은 `project.yaml`에서 지정한다.
 - 원고 그룹은 `manuscript.groups`에 지정한 계층의 유닛 기준으로 묶이며 별도 리소스가 없다(예: sequence = 챕터).
 - 섹션 순서는 대응 유닛의 link 순서를 따른다. 분기 때문에 순서가 정해지지 않는 섹션은 순서를 지정하지 않는다. 화면 표시용 번호가 필요하면 `number`를 지정한다.
@@ -1527,7 +1537,7 @@ MS-a7w2: [source]
 | 락 | `locks.yaml`에 원문 락이 있다 |
 
 - `status`는 frontmatter에 기록한다. 여러 판정에 해당하면 락, 초고, `status` 순으로 우선한다.
-- `status`를 `approved`로 바꿔 커밋하면 당시 노출 블록 텍스트의 해시를 `reviews.yaml`에 기록한다. 이후 노출 텍스트가 바뀌면 `review`(승인된 원고가 바뀜)가 된다.
+- `status`를 `approved`로 바꿔 커밋하면 당시 노출 블록 텍스트의 해시를 리뷰 기록에 남긴다. 이후 노출 텍스트가 바뀌면 `review`(승인된 원고가 바뀜)가 된다.
 - `lit stats`와 GUI 통계 화면은 단계별 리소스 수와 분량, 목표 분량(6.2) 대비 실측을 보여 준다(20.3).
 
 ### 15.14 초고
@@ -1630,7 +1640,7 @@ lit ctx <유닛|섹션|reaction set|텍스트 문서> [--playline <시나리오>
 ### 16.2 ref
 
 ```yaml
-# refs.yaml
+# refs/x.yaml
 - id: RF-x2qa
   source: ln:f7k3c
   targets: [alice~bob, tone:tense]
@@ -1660,7 +1670,8 @@ lit search <질의> [--mode hybrid|text|semantic] [--kind <종류>]
 
 시맨틱 검색:
 
-- sqlite-vec로 임베딩을 같은 캐시 DB(`index.db`)에 저장한다. lit 규모(수천~수만 개)에서는 전수 검색으로 충분하다.
+- 임베딩은 같은 캐시 DB(`index.db`)의 일반 테이블에 BLOB(Float32 배열)으로 저장하고, 검색할 때 JS에서 코사인 유사도로 전수 비교한다. lit 규모(수천~수만 개)에서는 전수 비교로 충분하다.
+- SQLite 벡터 확장(sqlite-vec 등)은 사용하지 않는다. 확장을 사용하면 두 런타임(bun:sqlite, better-sqlite3)과 두 OS에서 확장 바이너리를 배포하고 macOS용 SQLite를 따로 동봉해야 하는데, 이 규모에서는 확장의 속도 이득이 크지 않기 때문이다. 벡터 저장소는 인터페이스로 분리하므로(22.1) 규모가 커지면 교체할 수 있다.
 - 임베딩은 OpenAI 호환 `/embeddings` 엔드포인트로 생성한다. OpenRouter, 제공사 직접 연결, 로컬 서버(Ollama 등)를 설정만 바꿔 사용한다.
 - 설정은 사용자 설정에 저장한다. 임베딩은 git으로 공유하지 않는 기기별 캐시라서 기기마다 다른 모델을 사용해도 충돌하지 않는다. API 키는 환경 변수로만 받고 파일에 저장하지 않는다.
 
@@ -1772,7 +1783,7 @@ varies at entry: alice~>bob.trust 2..4 (set in SCN-ma1x, SCN-mb1x)
 
 기록과 재실행:
 
-- 합류 audit과 진행 순서 audit은 대상이 정해져 있다. `lit audit done <대상>`은 audit 입력의 해시를 `reviews.yaml`에 기록하고, 이후 입력이 바뀌면 `review`(audit이 낡았을 수 있음)가 된다. 주기적으로 다시 돌리지 않고, 입력이 바뀐 대상만 다시 확인한다.
+- 합류 audit과 진행 순서 audit은 대상이 정해져 있다. `lit audit done <대상>`은 audit 입력의 해시를 리뷰 기록에 남기고, 이후 입력이 바뀌면 `review`(audit이 낡았을 수 있음)가 된다. 주기적으로 다시 돌리지 않고, 입력이 바뀐 대상만 다시 확인한다.
 - `lit audit ls`는 합류 audit과 진행 순서 audit 중 기록이 없거나 낡은 대상을 보여 준다.
 - 타임라인 audit과 엔티티 audit은 입력 범위가 넓어 거의 모든 편집에 입력이 바뀌므로 기록하지 않고 필요할 때 실행한다. 타임라인 audit은 포인트 순서대로 포인트 설명, 해당 포인트를 참조하는 유닛의 summary, temporal 필드 값과 relationship phase의 변화를 묶으며, `--ms`를 지정하면 원고도 포함한다.
 - 판단과 수정은 에이전트가 한다. 결정적으로 검사해야 하는 핵심 정보는 `precede` assertion이나 assumption(7.8)으로 기록한다.
@@ -1819,15 +1830,16 @@ ch:l2m8b: { text: "Tell the truth", src: 4be210, status: translated }
 ```
 
 - 구조는 원문 원고에만 있고, 번역은 텍스트 ID를 키로 하는 언어별 테이블에 저장한다.
-- 원고 섹션, reaction set, 텍스트 문서는 리소스마다 테이블 하나(`i18n/<lang>/<shard>/<리소스 ID>.yaml`)를 사용한다. 번역 대상 필드와 표시 이름 변형은 `i18n/<lang>/fields.yaml`에 `<소유자>.<필드>`, `<엔티티 키>.name.<key>`를 키로 저장한다.
+- 원고 섹션, reaction set, 텍스트 문서는 리소스마다 테이블 하나(`i18n/<lang>/<shard>/<리소스 ID>.yaml`)를 사용한다. 번역 대상 필드와 표시 이름 변형은 소유자 기준 샤드 파일(`i18n/<lang>/fields/<shard>.yaml`, 3.2)에 `<소유자>.<필드>`, `<엔티티 키>.name.<key>`를 키로 저장한다.
 - `src`는 번역할 때의 원문 해시다.
 - 번역 상태: 항목이 없으면 미번역, `src`가 현재 원문 해시와 다르면 낡음, 그 외에는 `status`(`translated`, `reviewed`)를 따른다.
 
 ### 17.3 용어집
 
 ```yaml
-# glossary.yaml
-- term: 환상향
+# glossary/h.yaml
+- id: TM-h3n8
+  term: 환상향
   entity: gensokyo
   translations: { en: Gensokyo, ja: 幻想郷 }
   forbidden: [환상 향]
@@ -1836,6 +1848,7 @@ ch:l2m8b: { text: "Tell the truth", src: 4be210, status: translated }
 
 - 엔티티와 연결한 항목(`entity`)의 `term`은 해당 엔티티의 `name`이나 `aliases` 중 하나여야 하며, 아니면 `error`다. 한 엔티티에 여러 항목을 연결할 수 있고, `name`에 대응하는 항목의 번역이 엔티티 표시 이름의 번역(`<엔티티 키>.name`, 21.2)이 된다. 항목이 없는 엔티티 이름은 번역이 없는 항목으로 취급한다.
 - `forbidden`은 원문과 번역문 모두에서 검사한다.
+- 항목은 ID로 식별하고 ID 기준 샤드 파일(3.2)에 저장한다. 조회 명령은 용어로도 찾는다(`lit glossary show 환상향`).
 
 ### 17.4 검증
 
@@ -1959,7 +1972,7 @@ ch:l2m8b: { text: "Tell the truth", src: 4be210, status: translated }
 
 | 분류 | 항목 |
 | --- | --- |
-| 파일·스키마 | 문법, 필드 타입, 키 형식, 예약 접두어, 포맷 버전 |
+| 파일·스키마 | 문법, 필드 타입, ID·키 형식, 예약 접두어, 타임라인 포인트 `order` 형식·중복, 포맷 버전 |
 | 참조 | 유닛, 엔티티, relationship, 타임라인 포인트, 변수, 이름 붙은 조건, 커맨드, 이벤트, 태그 적용 범위, 지침, ref, assertion 대상, 텍스트 문서 연결 대상, 진입 트리거, 코멘트 대상, 용어집 엔티티 연결 |
 | 구조 | 포함 트리, 형제 계층 일치, 필수 계층, link 순환, 계층 간 규칙, 조건 기록 위치, 시작 자식, 상위 유닛 outcome 대응, 상위 유닛의 로컬 변수, 미분류 에피소드 간 link |
 | 분기 | canon 1줄 규칙, softlock, 만족할 수 없는 조건, 도달할 수 없는 유닛, 실행될 수 없는 reaction 후보, 반복 후보 부족, 사용되지 않는 outcome |
@@ -2129,10 +2142,10 @@ core 주요 모듈:
 | | Zod | 스키마 검증, lit이 소유한 형식의 JSON Schema 생성, kit 매니페스트 검증 |
 | core | yaml | YAML·frontmatter 파싱과 표준 서식 직렬화 |
 | | drizzle-orm | 캐시 DB 접근 |
-| | SQLite FTS5, sqlite-vec | 전문 검색, 시맨틱 검색(sqlite-vec는 미결) |
+| | SQLite FTS5 | 전문 검색 |
 | | quickjs-emscripten | JS 조건 샌드박스 |
 | | diff | `lit ms diff` 등 사람이 읽는 텍스트 diff 출력 |
-| | fractional-indexing | 타임라인 포인트 `order` 키(미결) |
+| | fractional-indexing | 타임라인 포인트 `order` 키 |
 | cli | commander | 명령·옵션 파싱 |
 | | bun:sqlite | SQLite 드라이버 |
 | desktop main | Electron | 앱 런타임 |
@@ -2166,6 +2179,7 @@ core 주요 모듈:
 - 원고 ID 보정 매칭(4.3): 텍스트가 바뀐 블록을 짝지어야 하므로 유사도 점수 기반 정렬과 애매한 짝 판정이 필요하다.
 - link 그래프 알고리즘: 순환 검사, 위상 정렬, 도달 가능성
 - 도달성 분석(20.1): 유닛별 도달 가능 state 집합 계산. 기호 표현 방식은 미결이다.
+- 벡터 검색: BLOB으로 저장한 임베딩을 읽어 코사인 유사도로 전수 비교한다(16.3).
 - 하이브리드 검색 순위 결합: RRF(Reciprocal Rank Fusion)
 - 임베딩 호출: `fetch`로 OpenAI 호환 `/embeddings`를 호출한다.
 - 토큰 추정(`lit ctx --max-tokens`): 대상 모델의 토크나이저를 알 수 없으므로 문자 종류별 계수로 추정하고 여유분을 더한다.
@@ -2177,8 +2191,8 @@ core 주요 모듈:
 
 - Electron main은 Node.js에서 실행되므로 core는 Node 호환 API만 사용한다. Bun 전용 API는 cli 패키지에서만 사용한다.
 - SQLite 드라이버처럼 런타임마다 다른 부분은 어댑터로 분리한다. 드라이버는 cli에서 bun:sqlite, desktop에서 better-sqlite3를 사용하며, core는 drizzle로 접근해 드라이버 차이를 감춘다.
-- drizzle 스키마로 정의할 수 없는 FTS5·vec0 가상 테이블과 해당 질의는 SQL로 직접 작성한다.
-- SQLite 어댑터는 확장 로딩(sqlite-vec)을 지원해야 한다. macOS의 bun:sqlite는 시스템 SQLite를 사용하는데 시스템 SQLite가 확장 로딩을 막으므로, `Database.setCustomSQLite()`로 별도 SQLite를 지정한다. better-sqlite3는 확장 로딩을 지원한다.
+- drizzle 스키마로 정의할 수 없는 FTS5 가상 테이블과 해당 질의는 SQL로 직접 작성한다.
+- SQLite 확장을 로드하지 않으므로 각 드라이버의 기본 SQLite를 그대로 사용한다. 다만 전문 검색의 FTS5 trigram 토크나이저는 SQLite 3.34 이상이 필요하므로, 두 드라이버가 사용하는 SQLite가 이를 지원하는지 확인한다.
 - QuickJS(wasm)는 Bun과 Electron에서 같게 동작한다.
 
 ### 22.4 CLI와 GUI
@@ -2301,10 +2315,11 @@ lit ms        add | ls | parse | render | diff | ids
 lit draft     init | diff
 lit reaction  add | ls
 lit text      add | ls
+lit exemplar  add | ls
 lit guideline add | ls
 lit ref       add | mv | ls
 lit comment   add | answer | rm | ls
-lit glossary  add | ls
+lit glossary  add | ls | show
 lit i18n      status
 lit lock      add | rm | ls | pickups
 lit line
@@ -2332,6 +2347,8 @@ lit batch     -f <파일>
 - 스킬 문서에는 다음 규칙을 포함한다.
   - `.lit/`을 디렉터리 목록이나 grep으로 탐색하지 않고 lit 명령(`ls`, `search`, `ctx`)으로 찾으며, 파일은 ID나 키로 경로(3.2)를 계산해 연다.
   - 사람의 판단을 기록하는 작업은 사람이 요청한 경우에만 실행한다. `lit seen`, 원고 `status`를 `approved`로 바꾸기, 락 지정·해제, "승인된 원고가 바뀜" `review`의 확인이 해당한다.
+  - 새 리소스는 `add` 명령으로 만들고 ID를 직접 짓지 않는다. 원고 블록은 ID 없이 작성한다(5.1).
+  - 타임라인 포인트의 `order`는 직접 수정하지 않고 `lit tlp add`·`lit tlp mv`를 사용한다(9.1).
 - 나중에 분리가 필요하면 `lit-xxx` 실행 파일을 `lit xxx`로 호출하는 확장 방식을 사용해 진입점을 하나로 유지한다.
 
 ## 25. 미결 사항
@@ -2339,7 +2356,6 @@ lit batch     -f <파일>
 - 원고 문법 결정(15.2는 초안)
 - 대사의 독백(속마음) 표시 문법. 지금은 청자를 생략한 혼잣말과 구분되지 않는다
 - 임베딩 모델 선택(실제 원고로 한국어 검색 품질을 비교해 결정)
-- 벡터 저장 방식: sqlite-vec 또는 임베딩 BLOB 저장 + JS 전수 검색. 후자를 택하면 SQLite 확장 로딩과 macOS용 별도 SQLite 동봉(22.3)이 필요 없고, 하이브리드 결합은 JS에서 처리한다
 - 한국어 형태소 분석기(Kiwi wasm 등) 도입 여부
 - 번역문 검색 지원 여부
 - 플레이라인 후보 자동 선택 정책의 세부 규칙
@@ -2350,7 +2366,6 @@ lit batch     -f <파일>
 - 순환 구조(루프 link) 지원 여부
 - Unity 런타임 제공 여부. 제공하면 식 테스트 벡터(21.2)가 런타임의 필수 테스트가 된다
 - 타임라인 포인트 `label`을 자유 텍스트로 둘지 작중 달력으로 구조화할지
-- 타임라인 포인트 `order` 키 유지 여부(9.1). 목록 순서로 대신하면 fractional indexing이 필요 없고, 에이전트가 파일을 직접 편집해 포인트를 끼워 넣을 수 있다
 
 ## 26. 보류한 기능
 
