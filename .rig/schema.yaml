@@ -1,5 +1,6 @@
 resource_types:
   - use: default/des
+  - use: default/ui
   - use: default/adr
   - use: default/doc
   - use: default/ops
