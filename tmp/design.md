@@ -1,0 +1,1284 @@
+# lit 설계
+
+## 1. 개요
+
+lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작성하는 로컬 도구다. 사람은 주로 GUI로, 에이전트는 주로 CLI로 같은 프로젝트를 함께 편집한다.
+
+### 1.1 전제
+
+- 단일 사용자 도구다. 다중 사용자 협업과 실시간 공동 편집은 고려하지 않는다.
+- 게임 프로젝트(주로 Unity) 디렉터리 안에서 사용한다.
+- TypeScript로 구현하며 런타임·패키지 매니저는 bun, GUI는 Electron을 사용한다.
+
+### 1.2 범위
+
+다루는 것:
+
+- 플롯 구조(내러티브 유닛, 연결, 분기)와 여러 플롯을 잇는 세계선
+- 작중 시간 순서(타임라인)
+- 엔티티(캐릭터, 장소, 아이템, 세계관 개념 등)와 관계
+- 변수, 조건, effect, 커맨드
+- 원고(대사, 나레이션, 선택지, 게임플레이 블록)
+- 다국어(번역, 용어집)
+- 에이전트용 컨텍스트 조립, 검색, 참고자료
+- 플레이, 시나리오 검증
+- Unity와 kit용 데이터 내보내기
+
+다루지 않는 것:
+
+- 게임 시스템 모델링(퀘스트 목표, 보상 수치, 스킬 등). 서사와의 접점은 외부 변수, 커맨드, 게임플레이 블록으로 표현한다.
+- 음성·이미지 같은 에셋 제작. 별도 앱 kit이 담당한다.
+- 게임 런타임. lit은 데이터만 내보낸다.
+- 순환하는 플롯 구조(허브 복귀, 반복 콘텐츠, 타임루프).
+
+## 2. 용어
+
+| 용어 | 정의 |
+| --- | --- |
+| 프로젝트 | `.lit/` 디렉터리를 포함한 로컬 디렉터리. lit이 관리하는 최상위 단위 |
+| 플롯 | 내러티브 유닛 그래프 하나. 프로젝트는 여러 플롯을 포함한다 |
+| 내러티브 유닛 | 플롯을 구성하는 단위. 계층은 flow 스키마가 정의한다 |
+| flow 스키마 | 프로젝트의 내러티브 유닛 계층 정의 |
+| 단계 | flow 스키마 계층의 한 층. 기본 프리셋은 act, sequence, scene, beat |
+| 기본 단계 | 필수이며 cast·POV 같은 장면 정보를 담는 단계. 기본 프리셋의 scene |
+| 연결 | 같은 단계 내러티브 유닛 사이의 방향 있는 간선 |
+| outcome | 유닛이 끝나는 방식. 이름과 effect를 가지며, 연결은 outcome에 속한다 |
+| proposal | 같은 outcome·조건에서 갈라지는 기획용 대안 연결 |
+| 정사 | proposal이 아닌 연결로 이어진 경로 |
+| 플롯라인 | 한 플롯에서 상태에 따라 정해지는 유닛 경로. 보여 주는 순서 |
+| 타임라인 포인트(TLP) | 작중 시간 순서상의 한 지점 |
+| 타임라인 | 타임라인 포인트 순서. 작중 시간 순서 |
+| 세계선 | 여러 플롯의 유닛을 진행 순서대로 하나로 이은 선 |
+| 엔티티 | 캐릭터, 장소, 아이템, 세계관 개념 등 이야기 속 대상 |
+| 트레잇 | 엔티티의 타입을 정하는 필드·변수 묶음. 여러 개를 함께 붙일 수 있다 |
+| 관계 | 두 엔티티 쌍의 관계 |
+| 변수 | 조건이 읽고 effect가 쓰는 이름 붙은 값 |
+| 외부 변수 | lit 밖(게임 시스템)에서도 값이 바뀌는 변수 |
+| 상태 | 특정 시점의 모든 변수 값과 방문 기록 |
+| 조건 | 변수를 읽어 참·거짓을 내는 식 |
+| effect | 변수를 바꾸는 문장 |
+| 커맨드 | lit이 실행하지 않고 게임에 전달하는 일회성 사건 |
+| 트리거 | 게임플레이 도중 발생하는 게임 이벤트. 트리거 대사의 발생 조건 |
+| 원고 | 실제 게임에 사용하는 글 |
+| 원고 섹션 | 원고 내용을 담는 단위. 내러티브 유닛 하나에 대응하며 하위 섹션을 포함할 수 있다 |
+| 원고 그룹 | 상위 단계 유닛 기준으로 원고 섹션을 묶은 단위 |
+| 블록 | 원고 섹션을 구성하는 요소(대사, 나레이션, 선택지 등) |
+| 프리셋 | 원고 섹션 안의 분기 선택을 고정한 조합 |
+| 작가 노트 | 작성 지침. 리소스에 직접 붙이거나 조건으로 트리거한다 |
+| 참고자료 마커 | 에이전트가 참고할 리소스를 대상에 연결한 표시 |
+| 예시 리소스 | 실제 원고가 아닌 참고 전용 원고 |
+| 용어집 | 고유명사·세계관 용어의 표기와 번역 |
+| 시나리오 | 입력 순서와 기대 결과를 담은 검증 단위 |
+| 확정 | 편집한 파일을 검증하고 스냅샷에 반영하는 절차(`lit commit`) |
+| 스냅샷 | 마지막으로 확정된 리소스 버전 |
+
+## 3. 저장 구조
+
+### 3.1 원칙
+
+- 원본은 `.lit/` 안의 텍스트 파일이며 git으로 이력을 관리한다.
+- SQLite는 검색 인덱스, 스냅샷, 임베딩을 담는 캐시다. `.lit/cache/`에 저장하고 gitignore하며, 언제든 파일에서 다시 만들 수 있다.
+- 모든 파일은 사람과 에이전트가 직접 편집할 수 있다. 무결성은 확정 흐름(4장)이 검증한다.
+- CLI는 현재 디렉터리에서 상위로 올라가며 `.lit/`을 찾아 프로젝트 루트를 정한다. 게임 프로젝트 루트에는 lit 파일을 만들지 않는다.
+- 파일은 임시 파일에 쓴 뒤 rename하는 원자적 쓰기로 저장한다.
+- YAML을 수정할 때 주석과 서식을 보존한다.
+- 리소스 하나는 파일 하나다. 내러티브 유닛도 단계와 상관없이 유닛마다 파일 하나를 사용한다.
+- 마크다운 리소스는 YAML frontmatter에 메타데이터를, 본문에 body를 담는다. 본문의 `## Notes` 섹션은 작가 노트로 해석한다.
+
+### 3.2 디렉터리
+
+```
+.lit/
+├─ .gitignore                 # cache/ 제외
+├─ project.yaml               # 프로젝트 설정
+├─ overview.md                # 프로젝트 개요(컨텍스트 조립에 사용)
+├─ schema/
+│  ├─ flow.yaml               # flow 스키마
+│  ├─ traits.yaml             # 트레잇 확장·커스텀 트레잇
+│  ├─ types.yaml              # struct 타입
+│  ├─ tags.yaml
+│  ├─ relation-types.yaml
+│  ├─ commands.yaml
+│  ├─ triggers.yaml
+│  └─ placeholders.yaml       # 텍스트 자리표시자
+├─ variables.yaml             # 프로젝트 변수
+├─ plots/<plot_key>/
+│  ├─ plot.yaml               # 플롯 설정, 플롯 변수
+│  └─ units/<unit_id>.md
+├─ entities/<entity_key>.md
+├─ relations/<a>~<b>.yaml     # 두 키를 사전순 정렬
+├─ timeline.yaml
+├─ manuscripts/<section_id>.ms
+├─ exemplars/<exemplar_id>.ms
+├─ notes/<note_id>.md         # 트리거 작가 노트
+├─ refs.yaml                  # 참고자료 마커
+├─ glossary.yaml
+├─ i18n/<lang>/<section_id>.yaml
+├─ scripts/<name>.js          # JS 조건
+├─ scenarios/<name>.json
+├─ reviews.yaml               # 리뷰 기록
+├─ export/kit/                # kit용 내보내기
+└─ cache/                     # gitignore: index.db, snapshot.db, 임베딩
+```
+
+### 3.3 project.yaml
+
+```yaml
+format: 1                       # 포맷 버전
+language:
+  source: ko
+  targets: [en, ja]
+id:
+  length: 4                     # 랜덤 ID 길이(base62)
+tones: [calm, tense, sad, comic, romantic, eerie]
+manuscript:
+  section: { level: scene, label: 에피소드 }
+  subsection: { level: beat, label: 파트 }
+  groups:
+    - { level: sequence, label: 챕터 }
+limits:
+  manuscript_paths: 1000        # 원고 섹션 하나의 경로 수
+  analysis_combinations: 100000 # 정적 분석의 변수 값 조합 수
+  canvas_nodes: 300
+text_length:                    # 블록 종류별 길이 제한(번역 검증)
+  choice: 40
+export:
+  unity:
+    root: Assets/Narrative
+    auto: true                  # 확정 후 자동 내보내기
+integrations:
+  kit_manifest: .kit/export/manifest.json
+```
+
+## 4. 확정 흐름
+
+### 4.1 절차
+
+1. 사람이나 에이전트가 파일을 자유롭게 편집한다.
+2. `lit commit [리소스...]`를 실행한다. GUI의 확정 버튼도 같은 기능을 호출한다. 범위를 지정하지 않으면 모든 변경이 대상이다.
+3. lit이 변경된 파일을 스냅샷과 비교해 변경 내용과 영향 범위를 분석한다.
+4. 원고 블록 ID를 보정한다(4.3).
+5. 검증 결과를 오류와 리뷰 항목으로 나눠 보여 준다.
+6. 오류가 없으면 ID 보정을 파일에 반영하고 스냅샷을 갱신한다. 리뷰 항목은 기록으로 남는다.
+
+- 확정은 ID를 삽입하는 등 파일을 수정할 수 있다. GUI는 변경을 다시 불러오고, 에이전트는 다음 편집 전에 파일을 다시 읽는다.
+- 리소스 단위로 확정할 수 있어서 GUI와 에이전트가 동시에 작업할 때 상대가 작업 중인 변경을 함께 확정하지 않는다.
+- 조회 명령(`ctx`, `play`, `search` 등)은 현재 파일을 기준으로 동작하며, 확정되지 않은 변경이 있으면 경고를 표시한다. `--committed`를 지정하면 스냅샷 기준으로 조회한다.
+- `lit status`는 확정되지 않은 변경과 남은 리뷰 항목을 보여 준다.
+
+### 4.2 오류와 리뷰 항목
+
+| 수준 | 처리 | 예시 |
+| --- | --- | --- |
+| 오류 | 해결 전까지 확정할 수 없다 | 파싱 실패, 스키마 위반, 깨진 참조, ID 중복·변경, 연결 순환, cast에 없는 화자, 정의되지 않은 outcome·변수·커맨드, 단계 간 연결 규칙 위반, 애매한 ID 짝 |
+| 리뷰 항목 | 확정은 되고 목록에 남는다. 확인하거나 반영하면 사라진다 | 유닛이 바뀌어 원고가 낡았을 수 있음, 하위 유닛이 바뀌어 상위 summary가 낡았을 수 있음, 원문이 바뀌어 번역이 낡음, 대사가 바뀌어 음성이 낡음 |
+
+리뷰 항목을 만드는 의존 관계:
+
+| 대상 | 의존 대상 |
+| --- | --- |
+| 원고 섹션 | 대응 유닛의 summary, body, cast, outcomes |
+| 유닛 summary | 자식 유닛의 summary |
+| 참고자료 마커 | 원본 블록의 텍스트 |
+| 번역 항목 | 원문 텍스트 |
+| 음성(kit 매니페스트) | 대사 텍스트 |
+
+- 리뷰 기록은 `reviews.yaml`에 (대상, 의존 대상, 확인 당시 의존 대상의 해시)로 저장한다. 의존 대상의 현재 해시가 기록과 다르면 리뷰 항목이 된다.
+- 번역 항목은 원문 해시를 자체적으로 저장하고(17.2), 음성은 kit 매니페스트의 텍스트 해시와 비교하므로 `reviews.yaml`을 사용하지 않는다.
+
+### 4.3 원고 ID 보정
+
+- 파일에 ID가 있는 블록은 해당 ID를 그대로 사용한다.
+- ID가 없는 블록은 스냅샷의 블록과 위치·텍스트 유사도로 짝을 찾는다.
+  - 짝이 확실하면 기존 ID를 복구한다.
+  - 짝이 애매하면(대사 분할, 짧고 똑같은 대사 등) 후보를 보여 주고, 사용자가 짝을 고르거나 새 ID 부여를 선택할 때까지 확정하지 않는다.
+  - 짝이 없으면 새 ID를 부여한다.
+- 같은 ID가 둘 이상이면 스냅샷 위치와 맞는 쪽이 ID를 유지하고 나머지에는 새 ID를 부여한다.
+- 텍스트가 바뀐 블록은 ID를 유지하고, 번역·음성 낡음을 리뷰 항목으로 올린다.
+
+### 4.4 git 연동
+
+- git commit 전에 lit commit을 한다. `lit hook install`이 git pre-commit hook을 설치하며, hook은 확정되지 않은 변경이나 오류가 있으면 커밋을 막는다.
+- 스냅샷이 없으면(새 clone, 캐시 삭제) git HEAD의 파일로 스냅샷을 다시 만든다.
+
+### 4.5 포맷 마이그레이션
+
+- `project.yaml`의 `format`이 lit이 지원하는 버전과 다르면 조회와 확정을 거부하고 `lit migrate`를 안내한다.
+- 마이그레이션은 모든 ID를 보존한다.
+
+## 5. 식별자
+
+### 5.1 랜덤 ID
+
+| 대상 | 형식 | 예시 |
+| --- | --- | --- |
+| 내러티브 유닛 | 단계 접두어 + `-` + base62 | `SCN-7fK2` |
+| 타임라인 포인트 | `TLP-` + base62 | `TLP-k3Q1` |
+| 원고 섹션 | `MS-` + base62 | `MS-3kQ9` |
+| 예시 리소스 | `EX-` + base62 | `EX-8vR2` |
+| 트리거 작가 노트 | `NT-` + base62 | `NT-4kd2` |
+| 참고자료 마커 | `RF-` + base62 | `RF-2xQa` |
+| 대사 | `l:` + base62 | `l:7fK2a` |
+| 나레이션 | `n:` + base62 | `n:4Hk2p` |
+| 선택지 | `c:` + base62 | `c:2Lm8b` |
+| 게임플레이 블록 | `g:` + base62 | `g:9Pq1d` |
+
+- base62 길이는 `id.length`(기본 4)를 따른다. 원고 블록 ID는 개수가 많으므로 1자 더 길게 만든다.
+- ID는 프로젝트 전체에서 고유하다. 발급할 때 기존 ID와 충돌을 검사한다.
+- ID는 순서를 담지 않으며 바뀌지 않는다. 유닛을 다른 부모로 옮겨도 ID는 그대로다.
+- `TLP`, `MS`, `EX`, `NT`, `RF`는 예약 접두어라 flow 스키마의 단계 접두어로 사용할 수 없다.
+
+### 5.2 키
+
+- 엔티티, 플롯, 변수, struct 필드, enum 값, 태그, 트레잇, 관계 종류, 커맨드, 트리거, 자리표시자는 사람이 읽을 수 있는 키로 식별한다.
+- 형식은 `^[a-z][a-z0-9_]*$`(snake_case)다. 하이픈은 조건식에서 뺄셈과 혼동되므로 금지한다.
+- 프로젝트 변수 이름, 엔티티 키, 플롯 키는 하나의 이름 공간을 공유하며 서로 겹칠 수 없다.
+- 관계 키는 `<a>~<b>`이며 두 엔티티 키를 사전순으로 정렬한다.
+- 표시 이름은 키와 별개이며 언어별로 지정한다. 키를 바꿀 때는 `lit entity rename` 등이 모든 참조를 일괄 수정한다.
+
+### 5.3 순서 확인
+
+ID가 순서를 담지 않으므로 순서는 명령과 출력으로 제공한다.
+
+- `lit line`: 플롯라인을 순서대로 나열한다. 기본은 정사이고, 상태나 세계선을 지정할 수 있다.
+- `lit timeline`: 타임라인 순서로 나열한다.
+- CLI 출력과 컨텍스트에는 위치 정보(`ACT-2aB1 > SEQ-d4Ef > 5번째`)를 함께 표시한다.
+
+## 6. flow 스키마와 내러티브 유닛
+
+### 6.1 flow 스키마
+
+```yaml
+# schema/flow.yaml
+levels:
+  - name: act
+    prefix: ACT
+    description: 이야기의 큰 국면
+    context: all
+  - name: sequence
+    prefix: SEQ
+    description: 하나의 목표나 사건으로 묶인 scene 묶음
+    required: false
+    context: path
+  - name: scene
+    prefix: SCN
+    description: 한 장소, 한 시간대에서 일어나는 장면
+    base: true
+    context: { recent: 5 }
+    fields:
+      tone: { type: tone, multiple: true }
+  - name: beat
+    prefix: BT
+    description: scene 안의 감정·행동 전환 단위
+    required: false
+    context: none
+    fields:
+      tone: { type: tone, multiple: true }
+```
+
+| 속성 | 의미 |
+| --- | --- |
+| `name` | 단계 키 |
+| `prefix` | ID 접두어 |
+| `description` | 단계 설명. 에이전트 컨텍스트에 포함된다 |
+| `required` | 필수 여부. 기본 true |
+| `base` | 기본 단계 여부. 정확히 한 단계만 지정한다 |
+| `context` | 컨텍스트 조립 정책(16.1) |
+| `fields` | 단계 전용 필드. 필드 스키마(10.3)를 따른다 |
+
+규칙:
+
+- 최상위 단계와 기본 단계는 필수다. 중간 단계와 기본 단계 아래 단계만 선택으로 지정할 수 있다.
+- 같은 부모의 자식은 모두 같은 단계다. 선택 단계를 건너뛰면 해당 부모의 모든 자식이 함께 건너뛴다.
+- 포함 관계는 트리다. 유닛은 `parent`로 부모 하나만 가리킨다.
+- 기본 프리셋은 act, sequence, scene, beat이며, 프로젝트를 만들 때 사용한다.
+- flow 스키마는 프로젝트 전체에 하나다. 서브 플롯은 선택 단계를 건너뛰는 방식으로 더 얕은 구조를 사용할 수 있다.
+
+### 6.2 공통 필드
+
+| 필드 | 의미 |
+| --- | --- |
+| `id`, `parent`, `title` | 식별자, 부모 유닛, 제목 |
+| `summary` | 사람과 에이전트가 빠르게 파악하기 위한 요약 |
+| body | 본문(마크다운) |
+| `tags` | 태그 |
+| `tlp` | 타임라인 포인트. 없으면 가장 가까운 조상의 것을 상속한다 |
+| notes | 작가 노트(본문 `## Notes`) |
+| `locals` | 유닛 로컬 변수 |
+| `on_enter` | 진입 effect |
+| `may_change` | outcome 없이 원고에서 바꿀 수 있는 변수 |
+| `outcomes` | outcome 정의 |
+| `next` | 연결 |
+| 단계 전용 필드 | flow 스키마 `fields`에 정의한 필드(tone 등) |
+
+### 6.3 기본 단계 필드
+
+| 필드 | 의미 |
+| --- | --- |
+| `time` | 작중 현재 기준 시간 위치. `past`, `present`, `future` |
+| `cast` | 등장 캐릭터 엔티티 키 목록 |
+| `pov` | 시점 인물. `cast` 중 하나 |
+| `entities` | 관련 엔티티(아이템, lore 등) |
+| `location` | 장소. `location` 트레잇 엔티티 |
+
+파생 규칙:
+
+- 기본 단계 위 유닛의 `cast`, `entities`는 하위 기본 단계 유닛 값의 합집합으로 계산하며 저장하지 않는다.
+- 기본 단계 아래 유닛은 `cast` 등을 지정할 수 있고, 지정한 값은 기본 단계 유닛 값의 부분집합이어야 한다. 지정하지 않으면 기본 단계 유닛 값을 따른다.
+
+### 6.4 유닛 파일 예시
+
+```markdown
+---
+id: SCN-7fK2
+parent: SEQ-d4Ef
+title: 항구의 재회
+summary: 앨리스가 3년 만에 항구에서 밥과 재회한다.
+time: past
+cast: [alice, bob]
+pov: alice
+entities: [old_key]
+location: harbor
+tone: [tense]
+tags: [reunion]
+tlp: TLP-k3Q1
+on_enter: "chapter = 2"
+may_change: [alice~>bob.trust]
+locals:
+  lied: { type: bool, default: false, label: 거짓말 여부, description: 앨리스가 이 장면에서 거짓말을 했는지 }
+outcomes:
+  trusted:
+    label: 밥이 앨리스를 믿는다
+    effects: "alice~bob.estranged = false"
+  doubted:
+    label: 밥이 의심을 거두지 않는다
+next:
+  - to: SCN-9aB1
+    outcome: trusted
+  - to: SCN-3cD4
+    outcome: doubted
+    when: "gold >= 1000"
+  - to: SCN-5gH6
+    outcome: doubted
+    when: "gold < 1000"
+  - to: SCN-8rS9
+    outcome: doubted
+    when: "gold < 1000"
+    proposal: true
+---
+
+비 내리는 항구. 앨리스는 밥이 아직 자신을 원망한다고 생각한다. ...
+
+## Notes
+
+밥은 먼저 말을 걸지 않는다.
+```
+
+## 7. 연결과 분기
+
+### 7.1 연결
+
+- 모든 단계에서 같은 단계 유닛끼리 연결한다. 연결 그래프는 DAG이며 순환을 허용하지 않는다.
+- 연결은 출발 유닛의 `next`에 저장한다.
+- 부모가 다른 유닛끼리도 연결할 수 있으며, 이때 단계 간 규칙(7.5)을 따른다.
+
+| 속성 | 의미 |
+| --- | --- |
+| `to` | 도착 유닛 |
+| `outcome` | 소속 outcome. 생략하면 `default` |
+| `when` | 조건(선언형 또는 JS) |
+| `proposal` | true면 기획용 대안이며 정사가 아니다 |
+| `strict` | true면 이 연결 구간에 다른 플롯 유닛이 끼어들 수 없다 |
+
+### 7.2 outcome
+
+- outcome은 유닛이 끝나는 방식이며 이름, 표시 이름, effect로 구성된다.
+- outcome을 정의하지 않은 유닛은 암묵적인 `default` outcome 하나를 가진다.
+- 전이 순서:
+  1. outcome을 결정한다. 원고가 있으면 원고의 결과 지정(`=> 이름`)이, 원고가 없으면 플레이 중 사용자가 결정한다. outcome이 하나면 자동으로 정해진다.
+  2. outcome의 effect를 적용한다.
+  3. outcome에 속한 연결 중 조건을 만족하는 정사 연결을 따라 이동한다.
+- 플롯을 가르지 않는 변수 변화(호감도 +1 등)는 outcome으로 만들지 않고 `may_change`에 선언한 뒤 원고에서 바꾼다.
+- 기획 단계에서는 outcome만 정의해 두고, 원고는 각 outcome에 이르는 과정을 구현한다.
+
+### 7.3 조건 분기와 proposal
+
+- 조건 분기는 같은 outcome 안에서 `when`으로 갈라진다.
+- proposal은 같은 outcome·조건에서 갈라지는 대안이다. `proposal: true`인 연결은 정사가 아니며, `lit link canon`으로 정사를 바꾼다.
+- proposal 연결도 이후 정사 유닛으로 합류할 수 있다.
+- 정사 1줄 규칙: 각 outcome에 대해 가능한 모든 상태에서 조건을 만족하는 정사 연결이 최대 하나여야 한다.
+  - 모든 상태에서 0개면 그 outcome은 플롯의 끝이다.
+  - 일부 상태에서만 0개면 분기 누락으로 경고한다.
+
+### 7.4 진입 effect
+
+- `on_enter`는 어느 연결로 들어오든 적용하는 effect다. 합류하는 유닛에서 같은 effect를 연결마다 중복 작성하지 않기 위해 사용한다.
+- 유닛 진행 순서는 진입 → `on_enter` → 원고 진행 → outcome 결정 → outcome effect → 이동이다.
+
+### 7.5 단계 간 규칙
+
+- 두 유닛이 같은 단계 L에 서로 다른 조상을 가진 채 연결되면, 해당 두 조상 사이에도 연결이 있어야 한다. 한쪽에 단계 L이 없으면(선택 단계 생략) 그 단계는 검사하지 않는다.
+- 상위 연결은 하위 유닛이 생기면 최소 하나의 하위 연결로 실현되어야 한다. 하위 유닛이 없는 동안에는 검사하지 않는다.
+- `outcome`, `when`, `proposal`은 경계를 넘는 연결 중 가장 하위 단계 연결에만 기록한다.
+  - 하위 유닛이 아직 없으면 상위 연결이 가장 하위 연결이므로 top-down 기획을 그대로 지원한다.
+  - 하위 연결이 생겼는데 상위 연결에 조건이 남아 있으면 오류로 보고한다. `lit link push-down`이 조건을 하위 연결로 옮긴다.
+  - GUI는 상위 연결에 하위 연결의 조건을 모아 보여 준다.
+- 도달 가능성, 정사 1줄 규칙 등 경로 분석은 가장 하위 단계 연결 기준으로 계산한다.
+
+### 7.6 플롯의 시작과 끝
+
+- 플롯 시작 유닛은 들어오는 연결이 없는 최상위 단계 유닛이며 `plot.yaml`의 `start`로 지정한다.
+- 시작 유닛에서 도달할 수 없는 유닛은 경고한다.
+- 나가는 연결이 없는 outcome은 플롯의 끝이다.
+
+### 7.7 JS 조건
+
+선언형 조건으로 표현하기 어려운 분기는 JS로 작성할 수 있다.
+
+```yaml
+when:
+  js: scripts/route_check.js
+  reads: [main.route, gold, alice~>bob.trust]
+```
+
+- 스크립트는 `vars`를 받아 boolean을 반환하는 순수 함수다.
+- QuickJS(wasm) 샌드박스에서 I/O 없이 실행하며 시간 제한을 둔다.
+- `reads`에 선언하지 않은 변수에 접근하면 실행 오류가 난다.
+- 조건 계산에만 사용한다. effect와 커맨드는 선언형으로만 작성한다.
+- Unity 내보내기 대상 분기에서 JS 조건을 사용하면 `check`가 경고한다(21.2).
+
+## 8. 플롯과 세계선
+
+### 8.1 플롯
+
+```yaml
+# plots/main/plot.yaml
+key: main
+title: 메인 플롯
+start: ACT-1aB2
+starts_when: null          # null이면 처음부터 진행
+priority: 0                # 자동 진행 시 후보 선택 우선순위
+variables:
+  route:
+    type: enum
+    values: { none: 미정, alice: 앨리스 루트, bob: 밥 루트 }
+    default: none
+    label: 루트
+    description: 진행 중인 캐릭터 루트
+```
+
+- 서브 플롯(퀘스트 서사 등)은 `starts_when`으로 시작 조건을 지정한다.
+- 조건에서 다른 플롯의 변수와 `visited()`를 참조할 수 있다. 다른 플롯 유닛을 봤는지는 연결이 아니라 조건으로 표현한다.
+
+### 8.2 세계선
+
+- 플레이 중 다음에 진행할 수 있는 유닛 후보를 모든 플롯에서 모으고, 그중 하나를 골라 진행한다. 이렇게 이어진 진행 기록이 세계선이다.
+- 후보:
+  - 진행 중인 플롯의 다음 유닛(조건 만족)
+  - 시작 조건을 만족한, 아직 시작하지 않은 플롯의 시작 유닛
+- `strict` 연결 구간에서는 해당 플롯의 다음 유닛만 후보가 된다.
+- 사용자가 직접 고르거나, 자동 진행에서는 `priority`와 현재 플롯 우선 규칙으로 고른다.
+- 세계선은 시나리오의 입력 순서로 저장한다(19장).
+
+## 9. 타임라인
+
+### 9.1 타임라인 포인트
+
+```yaml
+# timeline.yaml
+- id: TLP-p8Zr
+  order: a0k
+  label: 환상향 성립
+  body: 박리 결계가 세워져 바깥 세계와 분리된다. ...
+- id: TLP-k3Q1
+  order: a0V
+  label: 3년 전 겨울
+```
+
+- `order`는 fractional indexing 키다. lit 내부용이며 사용자가 직접 수정하지 않는다. `lit tlp mv TLP-x --after TLP-y`로 위치를 바꾸고, 필요하면 lit이 키를 재조정한다.
+- `label`은 선택이며 작중 날짜나 "+3년" 같은 자유 텍스트다.
+- `body`는 선택이며 내러티브 유닛과 독립된 포인트(세계관 사건, 유닛 기획 전의 역사 설계)에만 사용한다. 유닛을 가리키는 용도라면 비워 둔다.
+- 여러 유닛이 같은 포인트를 참조할 수 있다(동시에 일어나는 사건).
+
+### 9.2 참조와 상속
+
+- 유닛은 `tlp`로 포인트를 참조하며, 없으면 가장 가까운 조상의 것을 상속한다. 최상위 단계 유닛은 `tlp`가 필수다.
+- lore 엔티티, 관계 phase, temporal 필드 값(10.3)도 포인트를 참조한다.
+
+### 9.3 조회와 검증
+
+- 경로(정사 또는 세계선)의 유닛을 포인트 순서로 나열하면 작중 시간 순서가 된다. 플롯라인 순서와 비교해 회상·예지 구간을 확인할 수 있다.
+- `check`는 기본 단계 유닛의 `time`이 포인트 순서와 어긋나면 경고한다. 기준이 되는 현재는 경로상 직전 `present` 유닛의 포인트다.
+
+## 10. 엔티티
+
+### 10.1 구조
+
+```markdown
+---
+key: alice
+name: 앨리스
+aliases: [앨리]
+traits: [character]
+tags: [protagonist]
+fields:
+  age:
+    - { from: TLP-k3Q1, value: 16 }
+    - { from: TLP-m2Wd, value: 19 }
+  expressions: [neutral, smile, angry, cry]
+variables:
+  secret_known: { type: bool, default: false, label: 비밀 인지, description: 앨리스가 밥의 비밀을 알게 되었는지 }
+summary: 항구 마을 출신의 견습 항해사.
+---
+
+설정 본문 ...
+
+## Notes
+
+앨리스는 화가 나면 말수가 줄어든다.
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `key` | 엔티티 키 |
+| `name`, `aliases` | 원문 표시 이름과 별칭. 번역은 용어집이 담당한다 |
+| `traits` | 트레잇 목록 |
+| `fields` | 트레잇이 정의한 필드 값 |
+| `variables` | 트레잇 기본 변수 외의 엔티티 고유 변수 |
+| `tlp` | lore 엔티티의 타임라인 포인트 |
+| `tags`, `summary`, body, notes | |
+
+### 10.2 트레잇
+
+내장 트레잇은 lit이 특별하게 처리하는 트레잇이다.
+
+| 트레잇 | lit의 처리 |
+| --- | --- |
+| `character` | 화자·청자, POV, cast 대상. 표정 목록(`expressions`) 필드 제공. kit 보이스 프로필 연결 대상 |
+| `location` | 기본 단계 `location` 대상 |
+| `item` | 물건 |
+| `lore` | 세계관 개념. 타임라인 포인트 연결, 컨텍스트에서 세계관 설정으로 분류 |
+
+- 트레잇이 없는 엔티티는 others로 취급한다.
+- 트레잇은 여러 개를 함께 붙일 수 있다. 예를 들어 말하는 검은 `character` + `item`, 환상향은 `location` + `lore`다.
+
+`schema/traits.yaml`에서 내장 트레잇을 확장하거나 커스텀 트레잇을 정의한다.
+
+```yaml
+character:                       # 내장 트레잇 확장
+  variables: character_state     # struct 타입. 모든 캐릭터에 alive 등이 생긴다
+faction:                         # 커스텀 트레잇
+  description: 세력, 조직
+  fields:
+    leader: { type: ref, trait: character }
+    motto: { type: text }
+  variables:
+    reputation: { type: int, range: [-3, 3], default: 0, label: 평판, description: 플레이어에 대한 세력의 평판 }
+```
+
+- 트레잇은 고유 필드나 변수가 필요할 때만 만든다. 분류만 필요하면 태그를 사용한다(예: 종족).
+- lore를 용어, 제도, 역사처럼 세분할 때도 트레잇 대신 lore 전용 태그를 사용한다.
+
+### 10.3 필드 스키마
+
+엔티티 트레잇 필드와 flow 단계 필드가 같은 형식을 사용한다. 필드는 설계 시점의 속성이며 플레이 중 바뀌는 변수와 구분한다.
+
+| 타입 | 의미 |
+| --- | --- |
+| `text` | 짧은 텍스트 |
+| `markdown` | 긴 텍스트 |
+| `int`, `bool`, `enum` | 값 |
+| `ref` | 엔티티 참조. `trait`으로 대상 트레잇을 제한할 수 있다 |
+| `tone` | tone 값 |
+
+| 수식 | 의미 |
+| --- | --- |
+| `multiple: true` | 목록 |
+| `temporal: true` | 타임라인 포인트별로 값이 달라진다. 값은 `{ from: TLP, value }` 목록이다 |
+| `required: true` | 필수 |
+
+## 11. 관계
+
+### 11.1 구조
+
+```yaml
+# relations/alice~bob.yaml
+pair: [alice, bob]
+phases:
+  - from: TLP-k3Q1
+    type: rival
+    summary: 같은 배의 견습생 자리를 두고 경쟁한다.
+  - from: TLP-p2Lx
+    type: lover
+variables:
+  estranged: { type: bool, default: true, label: 소원함, description: 둘 사이가 멀어진 상태인지 }
+directions:
+  alice~>bob:
+    summary: 겉으로는 경쟁하지만 실력은 인정한다.
+    variables:
+      trust: { type: int, range: [0, 5], default: 2, label: 신뢰, description: 앨리스가 밥을 신뢰하는 정도 }
+  bob~>alice:
+    summary: 앨리스를 넘어야 할 벽으로 여긴다.
+```
+
+- 관계는 두 엔티티 쌍 하나당 리소스 하나이며, 공통 영역과 방향별 영역으로 구성된다.
+- `phases`는 타임라인 포인트 이후의 관계 종류와 요약이다. 분기에 따라 달라지는 부분은 변수로 표현한다.
+- 공통 변수 주소는 `alice~bob.estranged`, 방향별 변수 주소는 `alice~>bob.trust`다.
+- 3명 이상의 관계는 쌍 관계 여러 개로 표현한다. 파티나 조직 같은 집단은 엔티티(`faction` 등)로 만들고 소속 관계로 연결한다.
+- 컨텍스트 조립은 현재 타임라인 포인트에서 유효한 phase만 포함한다.
+
+### 11.2 관계 종류
+
+```yaml
+# schema/relation-types.yaml
+sibling: { label: 남매, symmetric: true }
+rival: { label: 라이벌, symmetric: true }
+lover: { label: 연인, symmetric: true }
+mentor: { label: 스승, inverse: student }
+student: { label: 제자, inverse: mentor }
+member: { label: 소속, inverse: has_member }
+has_member: { label: 구성원, inverse: member }
+```
+
+- 비대칭 종류를 phase에 사용할 때는 `subject`로 주체를 지정한다. 예: `{ type: mentor, subject: alice }`는 앨리스가 밥의 스승이라는 뜻이다.
+
+## 12. 태그, tone, 작가 노트
+
+### 12.1 태그
+
+```yaml
+# schema/tags.yaml
+foreshadowing: { scope: global, description: 복선 }
+reunion: { scope: unit, levels: [scene], description: 재회 장면 }
+protagonist: { scope: entity, traits: [character], description: 주인공 일행 }
+```
+
+- `scope`는 `global`, `unit`, `entity` 중 하나다. `unit`은 붙일 수 있는 단계를, `entity`는 붙일 수 있는 트레잇을 지정한다.
+
+### 12.2 tone
+
+- tone 값은 `project.yaml`의 `tones`에 정의한 enum만 사용한다.
+- flow 스키마에서 `tone` 필드를 정의한 단계에만 붙일 수 있다.
+
+### 12.3 작가 노트
+
+- 직접 노트: 유닛, 엔티티의 본문 `## Notes` 섹션과 관계의 `notes` 필드에 작성한다.
+- 트리거 노트: `notes/`에 작성하며 `when` 조건이 맞을 때 컨텍스트에 포함된다.
+
+```markdown
+---
+id: NT-4kd2
+title: 재회 장면 지침
+when:
+  levels: [scene]
+  tags: [reunion]
+  tone: [tense]
+---
+
+재회 장면에서는 과거 사건을 대사로 직접 설명하지 않는다. ...
+```
+
+| 조건 필드 | 일치 기준 |
+| --- | --- |
+| `levels` | 대상 유닛의 단계 |
+| `tags` | 대상 유닛의 태그 |
+| `tone` | 대상 유닛의 tone |
+| `traits` | cast·entities에 해당 트레잇 엔티티가 있음 |
+| `cast` | cast에 해당 캐릭터가 있음 |
+| `speakers` | 원고에서 해당 캐릭터가 말함 |
+| `language` | 컨텍스트 조립 언어(`--lang`) |
+
+- 필드끼리는 AND, 목록 안에서는 OR로 판정한다.
+- 캐릭터별·언어별 말투 가이드는 `speakers` + `language` 조합의 트리거 노트로 작성한다.
+
+## 13. 변수
+
+### 13.1 소유자와 주소
+
+| 소유자 | 정의 위치 | 주소 예시 | 읽기 범위 |
+| --- | --- | --- | --- |
+| 프로젝트 | `variables.yaml` | `gold` | 전체 |
+| 플롯 | `plot.yaml` | `main.route` | 전체 |
+| 엔티티 | 엔티티 파일, 트레잇 | `alice.alive` | 전체 |
+| 관계(공통) | 관계 파일 | `alice~bob.estranged` | 전체 |
+| 관계(방향) | 관계 파일 | `alice~>bob.trust` | 전체 |
+| 유닛 로컬 | 유닛 `locals` | `lied` | 해당 유닛과 그 원고 |
+| 방문(내장) | 없음 | `visited(SCN-7fK2)` | 전체 |
+
+- struct 필드는 `.`으로 이어 쓴다. 예: `side_a.wolf_hunt.stage`.
+- 로컬 변수는 유닛에 진입할 때 기본값으로 초기화되며, 이름이 프로젝트 이름 공간과 겹칠 수 없다.
+
+### 13.2 타입
+
+| 타입 | 정의 |
+| --- | --- |
+| `bool` | 참·거짓 |
+| `enum` | `values`에 키 → 표시 이름을 지정 |
+| `int` | `range` 필수 |
+| `struct` | `types.yaml`의 이름 붙은 타입 또는 즉석 정의. 중첩은 2단계까지 |
+
+```yaml
+# schema/types.yaml
+character_state:
+  alive: { type: bool, default: true, label: 생존 }
+quest_progress:
+  accepted: { type: bool, default: false, label: 수락 }
+  stage: { type: enum, values: { none: 시작 전, started: 진행 중, done: 완료, failed: 실패 }, default: none, label: 단계 }
+  reward_taken: { type: bool, default: false, label: 보상 수령 }
+```
+
+- 문자열, 배열, 맵은 지원하지 않는다. 모든 변수가 유한한 값을 가져야 정적 분석에서 값 조합을 대입할 수 있다.
+- 조건과 effect는 struct의 말단 필드만 읽고 쓴다. struct 전체에 대한 연산은 기본값 초기화(`reset`)만 허용한다.
+- 텍스트 자리표시자(`{player_name}`)는 변수가 아니며 `placeholders.yaml`에 정의한다(17.4).
+
+### 13.3 정의 속성
+
+| 속성 | 의미 |
+| --- | --- |
+| `type` | 타입 |
+| `default` | 기본값 |
+| `label` | 표시 이름(필수) |
+| `description` | 설명(필수). 사람과 에이전트의 검색에 사용한다 |
+| `source` | `lit`(기본) 또는 `game`. `game`은 외부 변수다 |
+
+### 13.4 외부 변수
+
+- `source: game`인 변수는 lit 밖에서도 값이 바뀐다(소지금, 레벨 등). 원고에서 보상으로 값을 바꾸는 것도 허용한다.
+- lit 안에 값을 쓰는 곳이 없어도 `check`가 보고하지 않는다.
+- 플레이 중 언제든 값을 직접 지정할 수 있다.
+- Unity 내보내기에서 C# 상수로 생성되며 게임 코드와의 약속이 된다.
+
+### 13.5 에이전트 지원
+
+| 방법 | 내용 |
+| --- | --- |
+| 컨텍스트 범위 제한 | `lit ctx`는 현재 유닛과 관련된 변수만 포함한다. cast 엔티티 변수, cast 간 관계 변수, 현재 플롯 변수, 주변 연결·원고가 읽고 쓰는 변수, 참조된 외부 변수가 대상이다. struct는 필드 목록과 함께 묶어 보여 준다 |
+| 조회 | `lit var ls --owner alice`, `lit var search "신뢰"`(설명 기반), `lit var usage alice~>bob.trust`(읽고 쓰는 위치) |
+| 중복 방지 | `lit var add`는 이름·설명이 비슷한 기존 변수를 경고로 보여 준다 |
+| 로컬 변수 | 유닛 안에서만 쓰는 임시 값은 로컬 변수로 만들어 전역 목록을 늘리지 않는다 |
+| 정리 | `check`가 읽기만 하거나 쓰기만 하는 변수, 사용하지 않는 변수를 보고한다 |
+
+### 13.6 int 범위
+
+- effect 결과가 `range`를 벗어나면 경계값으로 자르고, 플레이 기록에 경고를 남긴다.
+
+## 14. 조건, effect, 커맨드
+
+### 14.1 조건식
+
+- 리터럴: `true`, `false`, 정수, enum 값
+- 변수 주소(13.1)
+- 비교: `==`, `!=`, `<`, `<=`, `>`, `>=`
+- 논리: `&&`, `||`, `!`, 괄호
+- 함수: `visited(유닛 ID)`
+- enum 값은 비교 대상 변수의 enum 키로 해석한다. 예: `side_a.wolf_hunt.stage == done`.
+- 산술은 지원하지 않는다. 문법은 C#으로 옮길 수 있는 크기로 유지한다.
+
+### 14.2 effect
+
+- `x = v`, `x += n`, `x -= n`, `reset(x)`를 세미콜론으로 구분해 나열한다.
+- 커맨드 호출 `@이름(인자)`을 effect 목록에 함께 쓸 수 있다.
+- 사용 위치: outcome, `on_enter`, 원고 블록.
+
+### 14.3 커맨드
+
+```yaml
+# schema/commands.yaml
+start_battle:
+  description: 전투를 시작한다
+  params:
+    group: { type: enum, values: [wolves, bandits] }
+play_cutscene:
+  description: 컷신을 재생한다
+  params:
+    id: { type: text }
+```
+
+- 매개변수 타입은 `bool`, `int`, `enum`, `text`, `ref`다. 커맨드는 정적 분석 대상이 아니므로 `text`를 허용한다.
+- lit은 커맨드를 실행하지 않는다. 플레이 기록에 표시하고, Unity 내보내기에 포함하며, 시나리오 검증 대상이 된다.
+- `check`가 이름과 인자를 검증한다.
+
+## 15. 원고
+
+### 15.1 원고 섹션
+
+```
+---
+id: MS-3kQ9
+unit: SCN-7fK2
+number: 12
+presets:
+  honest_rich:
+    choices: [c:2Lm8b]
+    values: { gold: 1200 }
+    gameplay: { g:9Pq1d: success }
+---
+(블록들)
+```
+
+- 원고 섹션은 내러티브 유닛 하나에 대응한다. `manuscript.section.level`(기본은 기본 단계) 유닛에 대응하는 섹션이 최상위 섹션이고, 하위 섹션은 `manuscript.subsection.level` 유닛에 대응하며 `parent`로 상위 섹션을 가리킨다.
+- 섹션 하나는 파일 하나(`manuscripts/MS-xxxx.ms`)다.
+- 표시 이름(에피소드, 파트 등)은 `project.yaml`에서 지정한다.
+- 원고 그룹은 `manuscript.groups`에 지정한 단계의 유닛 기준으로 묶이며 별도 리소스가 없다(예: sequence = 챕터).
+- 섹션 순서는 대응 유닛의 연결 순서를 따른다. 분기 때문에 순서가 정해지지 않는 섹션은 순서를 지정하지 않는다. 화면 표시용 번호가 필요하면 `number`를 지정한다.
+- 하위 섹션이 있는 섹션은 자기 블록을 가지지 않는다.
+- 인라인 분기는 섹션 경계를 넘지 않는다. 하위 섹션 사이 이동은 대응 유닛의 연결을 따른다.
+- 원고가 없는 유닛도 플레이할 수 있다(18.2).
+
+### 15.2 블록 문법(초안)
+
+문법은 운영하면서 바뀔 수 있으며 `format` 버전과 `lit migrate`로 관리한다.
+
+| 블록 | 문법 | ID |
+| --- | --- | --- |
+| 작가용 지문 | `(텍스트)` | 없음 |
+| 게임 내 나레이션 | `\| 텍스트` | `#n:` |
+| 대사 | `화자 > 청자1, 청자2: 텍스트` / `화자: 텍스트` | `#l:` |
+| 표정·연기 지시 | `화자(표정) [연기 지시] > 청자: 텍스트` | |
+| 선택지 | `* 텍스트` + 들여쓴 내용. 조건부 선택지는 `* 텍스트 ? 조건` | `#c:` |
+| 조건 분기 | `? 조건` / `? else` + 들여쓴 내용 | |
+| 합류 | `-` | |
+| 게임플레이 | `[gameplay] 설명` + `on 트리거:` + `-> 결과` | `#g:` |
+| effect | `{식; 식}` | |
+| 커맨드 | `@이름(인자)` | |
+| 결과 지정 | `=> outcome` | |
+| 주석 | `// 텍스트` | |
+
+```
+(비 내리는 항구. 앨리스가 우산 없이 서 있다.)
+| 빗소리가 점점 거세진다.  #n:4Hk2p
+alice > bob: 오랜만이네.  #l:7fK2a
+bob(angry) [낮게] > alice: …왜 돌아왔어?  #l:7fK3c
+
+* 사실대로 말한다  #c:2Lm8b
+  {alice~>bob.trust += 1}
+  alice > bob: 너를 찾으러 왔어.  #l:7fK4d
+* 얼버무린다  #c:2Lm9e
+  {lied = true}
+  alice > bob: 그냥, 지나가다가.  #l:7fK5f
+-
+
+? alice~>bob.trust >= 3
+  bob > alice: …들어와. 비 맞지 말고.  #l:7fK6g
+  => trusted
+? else
+  bob: 마음대로 해.  #l:7fK7h
+  => doubted
+```
+
+```
+alice > bob: 뒤를 맡아 줘.  #l:3aF1q
+@start_battle(wolves)
+[gameplay] 늑대 10마리 처치  #g:9Pq1d
+  on wolves_left_3:
+    bob > alice: 세 마리 남았어!  #l:3aF2r
+  on hp_low:
+    alice: 조금만 더…  #l:3aF3s
+    alice: 아직 안 끝났어.  #l:3aF4t
+  -> success
+    alice > bob: 끝났네.  #l:3aF5u
+    => won
+  -> failed
+    bob > alice: 일단 물러나자!  #l:3aF6v
+    => lost
+```
+
+### 15.3 분기 구조
+
+- 원고의 분기는 결정하는 주체에 따라 세 종류다.
+
+  | 분기 | 결정 주체 |
+  | --- | --- |
+  | 선택지 | 플레이어 |
+  | 조건 분기 | 변수 값 |
+  | 게임플레이 결과 | 게임 |
+
+- 분기는 `-`로 합류한다. 합류 없이 섹션이 끝나면 각 갈래의 끝이 섹션의 끝이다.
+- 섹션의 각 끝은 `=> outcome`으로 대응 유닛의 outcome을 지정한다. 대응 유닛의 outcome이 하나면 생략한다.
+- 인라인 분기 그래프는 DAG다.
+
+### 15.4 게임플레이 블록
+
+- 설명, 트리거 대사, 결과 갈래로 구성된다.
+- 트리거는 `schema/triggers.yaml`에 등록한 게임 이벤트 이름이다. lit은 트리거를 평가하지 않는다.
+- 한 트리거에 대사를 여러 개 넣으면 게임이 그중 하나를 고른다.
+- 트리거 대사도 일반 대사와 같이 ID, 화자 검증, 번역, 음성 대상이다.
+- 결과 갈래는 선택지처럼 경로를 나눈다.
+- 설명은 설계용 텍스트이며 번역·내보내기 대상이 아니다.
+
+### 15.5 블록 규칙
+
+- 게임에 노출되는 블록(대사, 나레이션, 선택지 텍스트, 트리거 대사)은 ID를 가지며, 확정할 때 lit이 부여한다(4.3).
+- 작가용 지문은 ID가 없고 번역·내보내기 대상이 아니다.
+- 대사의 화자·청자는 대응 기본 단계 유닛의 `cast`에 있어야 한다. 청자를 생략하면 혼잣말이나 불특정 다수에게 하는 말이다.
+- 표정 `(…)`은 kit 스프라이트 키다. 캐릭터에 `expressions`를 정의했다면 `check`가 검증한다.
+- 연기 지시 `[…]`는 음성 제작용 자유 텍스트이며 특정 TTS에 종속되지 않는다.
+- 원고 effect는 `may_change`에 선언한 변수와 로컬 변수만 쓸 수 있다. outcome effect는 결과 지정으로만 적용된다.
+
+### 15.6 원고 검증
+
+- 문법, ID 중복·누락
+- 화자·청자의 cast 소속, 표정 키
+- 변수 쓰기 범위, 조건식, 커맨드·트리거 정의
+- 결과 지정 누락, 정의되지 않은 outcome, 사용되지 않는 outcome
+- 섹션 경로 수가 `limits.manuscript_paths`를 넘으면 섹션 분할을 권하는 경고
+
+### 15.7 프리셋
+
+- 섹션 frontmatter의 `presets`에 선택지 ID, 조건 분기에 사용할 변수 값, 게임플레이 결과를 지정한다.
+- `lit ms render MS-xxxx --preset 이름`은 분기를 고정해 한 줄로 펼친 텍스트를 출력한다.
+- `lit ms diff MS-xxxx 프리셋A 프리셋B`는 프리셋 간 차이를 출력한다.
+- 펼친 결과에서 트리거 대사는 본문 흐름과 분리해 따로 모아 보여 준다.
+- 프리셋이 존재하지 않는 선택지를 참조하면 오류다.
+
+### 15.8 예시 리소스
+
+- `exemplars/EX-xxxx.ms`에 원고 문법으로 작성하며 유닛에 대응하지 않는다. 아직 존재하지 않는 비트, 대사, 묘사를 참고용으로 작성해 초기 참고자료 부족 문제를 해결한다.
+- 플레이, 내보내기, 번역 대상이 아니다. 컨텍스트에서는 예시라고 표시한다.
+- 실제 원고가 생기면 `lit ref mv`로 참고자료 마커를 실제 원고로 옮기고 예시를 삭제한다.
+
+## 16. 에이전트 지원
+
+### 16.1 컨텍스트 조립
+
+```
+lit ctx <유닛|섹션> [--worldline <시나리오>] [--state <파일>] [--lang <언어>] [--budget <토큰>]
+```
+
+- 경로는 기본적으로 해당 플롯의 정사다. 세계선이나 상태를 지정하면 해당 경로를 따른다.
+- 단계별 포함 정책(flow 스키마 `context`):
+
+  | 정책 | 포함 내용 |
+  | --- | --- |
+  | `all` | 플롯에 있는 해당 단계 유닛 전체의 summary |
+  | `path` | 경로상 지금까지의 해당 단계 유닛 summary |
+  | `{ recent: N }` | 경로상 직전 N개 유닛의 summary |
+  | `none` | 포함하지 않음 |
+
+- 항상 포함: 프로젝트 개요(`overview.md`), flow 스키마 단계 설명, 현재 유닛 전문, 조상 summary, 자식 summary
+- 관련 정보:
+  - cast, entities, location 엔티티 요약
+  - 현재 타임라인 포인트에서 유효한 관계 phase와 방향별 summary
+  - 관련 변수(13.5)
+  - 트리거된 작가 노트
+  - 대상이 일치하는 참고자료 마커(cast 엔티티, cast 간 관계, tone, 태그)
+  - 원고에 등장하는 용어집 용어
+  - `--lang` 지정 시 말투 가이드와 번역 상태
+- 토큰 예산을 넘으면 멀리 떨어진 summary, 참고자료 순으로 줄인다.
+
+### 16.2 참고자료 마커
+
+```yaml
+# refs.yaml
+- id: RF-2xQa
+  source: l:7fK3c
+  targets: [alice~bob, tone:tense]
+  note: 둘의 어색한 거리감이 잘 드러나는 대사
+```
+
+- 원본: 원고 블록, 원고 섹션, 유닛, 예시 리소스
+- 대상: 엔티티, 관계, tone, 태그, 트리거 노트
+- 원본이 사라지면 오류, 원본 텍스트가 바뀌면 리뷰 항목이 된다.
+
+### 16.3 검색
+
+- `lit search <질의> [--semantic] [--kind <종류>]`
+- 전문 검색은 SQLite FTS5, 시맨틱 검색은 sqlite-vec와 다국어 임베딩을 사용한다.
+- 대상: 유닛 summary·body, 엔티티, 관계, 원고 블록, 노트, 예시 리소스
+- 인덱스는 파일 해시를 기준으로 확정·조회 시점에 증분 갱신한다.
+
+## 17. 다국어
+
+### 17.1 언어와 번역 대상
+
+- 원문 언어 하나와 대상 언어 여러 개를 `project.yaml`에 지정한다.
+- 번역 대상: 원고의 노출 블록(대사, 나레이션, 선택지, 트리거 대사), 엔티티 표시 이름(용어집)
+- 번역하지 않는 것: 작가용 지문, 게임플레이 설명, 유닛 summary·body, 엔티티 body, 작가 노트
+
+### 17.2 번역 테이블
+
+```yaml
+# i18n/en/MS-3kQ9.yaml
+l:7fK2a: { text: "Long time no see.", src: 9f3a1c, status: reviewed }
+c:2Lm8b: { text: "Tell the truth", src: 4be210, status: translated }
+```
+
+- 구조는 원문 원고에만 있고, 번역은 텍스트 ID를 키로 하는 언어별 테이블에 저장한다.
+- `src`는 번역할 때의 원문 해시다.
+- 상태: 항목이 없으면 미번역, `src`가 현재 원문 해시와 다르면 낡음, 그 외에는 `status`(`translated`, `reviewed`)를 따른다.
+
+### 17.3 용어집
+
+```yaml
+# glossary.yaml
+- term: 환상향
+  entity: gensokyo
+  translations: { en: Gensokyo, ja: 幻想郷 }
+  forbidden: [환상 향]
+  note: 고유명사. 의미를 풀어 번역하지 않는다.
+```
+
+- 엔티티의 표시 이름과 별칭은 `entity`로 연결된 항목을 사용한다. 항목이 없는 엔티티 이름은 번역이 없는 항목으로 취급한다.
+- `forbidden`은 원문과 번역문 모두에서 검사한다.
+
+### 17.4 검증
+
+- 원문에 용어가 있으면 번역문에 지정 번역어가 있는지
+- 자리표시자(`placeholders.yaml`)와 인라인 표기가 원문과 같은지
+- 블록 종류별 길이 제한(`text_length`)
+- 언어별 미번역·낡음 집계(`lit i18n status`)
+
+### 17.5 작업 흐름
+
+- 에이전트는 `lit ctx --lang en`으로 앞뒤 대사, 화자·청자, 관계, 용어, 말투 가이드를 받아 번역 테이블을 작성한다.
+- 플레이와 시나리오 실행에서 `--lang`으로 언어를 전환한다.
+
+## 18. 플레이
+
+### 18.1 플레이 상태
+
+- 변수 값, 방문한 유닛, 플롯별 현재 위치, 원고 진행 위치, 선택 기록으로 구성된다.
+- 상태는 JSON 파일로 저장하고 불러올 수 있다.
+
+### 18.2 진행
+
+1. 세계선 후보(8.2) 중 하나를 고른다.
+2. `on_enter`를 적용한다.
+3. 원고가 있으면 블록을 순서대로 진행한다.
+   - 선택지는 사용자가 고른다.
+   - 조건 분기는 변수 값으로 정해진다.
+   - 게임플레이 블록에서는 설명과 함께 결과를 사용자가 고른다. 트리거 대사는 목록으로 보여 주고, 원하면 재생한다.
+4. 원고가 없으면 summary와 body를 보여 주고 outcome을 고르게 한다.
+5. outcome effect를 적용하고 연결을 따라 이동한다.
+
+- 외부 변수는 언제든 직접 지정할 수 있다.
+- 커맨드는 `▶ start_battle(wolves)` 형태로 기록에 표시한다.
+- kit 매니페스트가 있으면 대사 음성을 재생하고 표정 스프라이트를 표시한다. 매니페스트의 텍스트 해시가 현재 대사와 다르면 음성이 낡았다고 표시한다. 매니페스트가 없거나 항목이 없으면 텍스트만 보여 준다.
+- `--lang`으로 언어를 전환한다.
+
+### 18.3 단계 모드
+
+- `lit play step --state <파일> [--choose <ID>] [--pick <유닛>] [--outcome <이름>] [--set <변수=값>] --json`은 한 단계를 진행하고 다음 입력 후보와 새 상태를 반환한다. 에이전트가 플레이를 진행할 때 사용한다.
+
+## 19. 시나리오
+
+### 19.1 형식
+
+```json
+{
+  "lang": "ko",
+  "inputs": [
+    { "pick": "SCN-7fK2" },
+    { "choose": "c:2Lm8b" },
+    { "gameplay": "g:9Pq1d", "result": "success" },
+    { "set": { "gold": 1200 } }
+  ],
+  "expect": {
+    "units": ["SCN-7fK2", "SCN-9aB1", "SCN-4hW1"],
+    "state": { "alice~>bob.trust": 3, "side_a.wolf_hunt.stage": "done" },
+    "commands": ["start_battle(wolves)"],
+    "lines": null
+  }
+}
+```
+
+- `inputs`: 세계선 후보 선택, 선택지, 게임플레이 결과, 외부 변수 지정
+- `expect`: 통과한 유닛 순서, 끝 상태의 변수 값, 실행된 커맨드, 대사 순서(선택)
+
+### 19.2 명령
+
+| 명령 | 동작 |
+| --- | --- |
+| `lit scenario gen` | 모든 연결(가장 하위 단계 기준)과 원고 분기를 한 번 이상 지나는 시나리오 집합을 생성한다. 여러 플롯을 끼워 넣는 순서는 limit과 샘플링으로 범위를 정한다 |
+| `lit scenario run` | lit 플레이 엔진으로 실행하고 기대값과 비교한다 |
+| `lit scenario verify` | 게임이 남긴 기록 파일을 기대값과 비교한다 |
+
+### 19.3 기대값 종류
+
+- 회귀 시나리오: lit 플레이 결과를 기대값으로 저장한다. 변경 전후 동작이 같은지 확인한다.
+- 명세 시나리오: 사람이나 에이전트가 의도를 기대값으로 직접 작성한다. lit 설계가 의도와 맞는지도 확인한다.
+- 시나리오 검증은 구조와 동작을 확인한다. 서사의 모순, 톤, 흐름은 에이전트나 사람이 읽고 판단한다.
+
+### 19.4 게임 기록 형식
+
+- 게임은 이벤트를 순서대로 기록한다: `line`(대사 ID), `choose`(선택지 ID), `gameplay`(블록 ID, 결과), `set`(변수, 값), `command`(이름, 인자).
+- lit은 대사 ID로 통과한 유닛을 역산하므로 게임은 유닛 ID를 몰라도 된다.
+- 비교 기준:
+  - 기본은 유닛 순서와 유닛 경계의 상태(체크포인트)를 비교한다.
+  - 대사 순서 비교는 선택이다. 게임에는 lit에 없는 텍스트가 섞일 수 있다.
+  - 트리거 대사는 비교에서 제외한다.
+  - 게임플레이 결과와 외부 변수는 게임의 디버그 훅으로 강제 지정한다.
+
+## 20. 정적 분석
+
+`lit check`는 확정 시에도 실행되며 다음을 검사한다.
+
+| 분류 | 항목 |
+| --- | --- |
+| 파일·스키마 | 문법, 필드 타입, 키 형식, 예약 접두어, 포맷 버전 |
+| 참조 | 유닛, 엔티티, 관계, 타임라인 포인트, 변수, 커맨드, 트리거, 태그 적용 범위, 노트, 마커 |
+| 구조 | 포함 트리, 형제 단계 일치, 필수 단계, 연결 순환, 단계 간 규칙, 조건 기록 위치 |
+| 분기 | 정사 1줄 규칙, 분기 누락, 만족할 수 없는 조건, 도달할 수 없는 유닛, 사용되지 않는 outcome |
+| 변수 | 읽기만 하는 변수(외부 변수 제외), 쓰기만 하는 변수, 미사용 변수, 이름 공간 충돌, 기본값 범위 |
+| 원고 | 15.6의 항목 |
+| 타임라인 | `time`과 포인트 순서 |
+| 다국어 | 17.4의 항목 |
+| 내보내기 | Unity 내보내기 대상 분기의 JS 조건 |
+
+- 분기 분석은 조건이 읽는 변수의 값 조합을 전부 대입한다. 조합 수가 `limits.analysis_combinations`를 넘으면 샘플링하고 경고한다.
+- JS 조건은 `reads`에 선언한 변수의 값 조합으로 실행한다.
+
+## 21. 외부 연동
+
+### 21.1 kit
+
+kit은 캐릭터 시트, 스프라이트, 음성 같은 에셋을 제작하는 별도 앱이며 별도 저장소에서 관리한다. 같은 게임 프로젝트 안에서 `.kit/`을 사용한다.
+
+| 방향 | 내용 |
+| --- | --- |
+| lit → kit | 대사 export(`.lit/export/kit/lines.json`): 대사 ID, 화자 키, 언어별 텍스트, 텍스트 해시, 연기 지시, 표정, 섹션·유닛 ID |
+| kit → lit | 매니페스트(`.kit/export/manifest.json`): (대사 ID, 언어) → 음성 파일 경로·텍스트 해시, (엔티티 키, 표정) → 스프라이트 경로 |
+
+- 형식은 만드는 쪽이 JSON Schema로 소유한다. lit은 대사 export와 시나리오 형식을, kit은 매니페스트 형식을 소유한다. 스키마에는 버전 필드를 포함하고, 읽는 쪽은 버전을 검증해 지원하지 않는 메이저 버전이면 명확한 오류를 낸다.
+- 서로의 원본 파일을 직접 읽지 않고 export만 읽는다.
+- 상대 데이터는 읽기만 한다. 각 도구는 자기 디렉터리와 지정된 `Assets/` 경로에만 쓴다.
+- 상대가 없어도 동작한다. kit이 없으면 lit은 음성 없이 플레이한다.
+- 서사 ID(엔티티 키, 대사 ID)는 lit이 소유한다. kit의 에셋과 보이스 프로필은 lit ID에 선택적으로 연결한다.
+- 대사 export는 확정 후 자동으로 갱신하며 git으로 관리한다. kit은 lit 없이도 이 파일을 읽을 수 있다.
+
+### 21.2 Unity
+
+`lit export unity`(또는 확정 후 자동)가 `export.unity.root` 아래에 다음을 생성한다.
+
+| 산출물 | 내용 |
+| --- | --- |
+| 대사 테이블 | Unity Localization CSV. 키는 텍스트 ID, 언어별 열 |
+| 변수 상수 | C# 파일. snake_case는 PascalCase로, struct는 중첩 타입으로, 관계 주소는 `AliceBob`, `AliceToBob`으로 변환한다 |
+| 커맨드·트리거 정의 | C# 상수와 매개변수 정보 |
+| 구조 JSON | 선택. 유닛, 연결, 조건, 원고 구조 |
+
+- lit은 게임 런타임을 제공하지 않는다. 조건 문법은 C#으로 옮길 수 있는 크기로 유지하고, JS 조건은 설계 전용으로 취급한다.
+- 시나리오 기반 게임 QA는 Unity Test Framework의 PlayMode 테스트로 구성한다. 테스트가 시나리오를 읽어 드라이버로 입력하고, 로거가 19.4 형식의 기록을 남긴다. batchmode로 실행한 뒤 `lit scenario verify`로 비교한다.
+
+## 22. 애플리케이션 구조
+
+### 22.1 패키지
+
+```
+packages/
+├─ core      # 도메인 모델, 저장, 확정, 검증, 인덱스, 조건식, 플레이 엔진, 컨텍스트, 다국어, 내보내기
+├─ cli       # lit 바이너리(bun build --compile)
+└─ desktop   # Electron main + React renderer
+```
+
+core 주요 모듈:
+
+| 모듈 | 역할 |
+| --- | --- |
+| schema | flow 스키마, 트레잇, 타입, 태그 등 스키마 로드와 검증 |
+| store | 파일 파싱·직렬화(서식 보존), 원자적 쓰기 |
+| index | SQLite 인덱스, 전문·시맨틱 검색 |
+| commit | 스냅샷, 변경 분석, ID 보정, 리뷰 기록 |
+| check | 정적 분석 |
+| expr | 조건식·effect 파서와 평가기, QuickJS 실행 |
+| manuscript | 원고 파서, 인라인 분기 그래프, 프리셋 |
+| engine | 플레이 엔진, 세계선, 시나리오 실행 |
+| ctx | 컨텍스트 조립 |
+| i18n | 번역 테이블, 용어집, 번역 검증 |
+| export | Unity·kit 내보내기 |
+
+### 22.2 런타임 경계
+
+- Electron main은 Node.js에서 실행되므로 core는 Node 호환 API만 사용한다. Bun 전용 API는 cli 패키지에서만 사용한다.
+- SQLite 드라이버처럼 런타임마다 다른 부분은 어댑터로 분리한다.
+- QuickJS(wasm)는 Bun과 Electron에서 같게 동작한다.
+
+### 22.3 CLI와 GUI
+
+- 둘은 직접 통신하지 않고 파일을 공유한다. GUI는 파일 변경을 감시해 반영한다.
+- GUI에서 편집 중인 파일이 외부에서 바뀌면 충돌을 알리고 사용자가 선택하게 한다.
+- GUI가 꺼져 있어도 에이전트는 CLI만으로 모든 작업을 할 수 있다.
+
+## 23. GUI
+
+### 23.1 화면 구성
+
+| 영역 | 내용 |
+| --- | --- |
+| 사이드바 | 포함 관계 트리(플롯 > 단계별 유닛), 엔티티·관계·변수 목록 |
+| 캔버스 | 연결 DAG |
+| 상세 패널 | 선택한 리소스의 필드 편집, 이전·다음 유닛 목록 |
+| 확정 패널 | 변경 목록, 오류, 리뷰 항목, 애매한 ID 짝 선택 |
+
+### 23.2 캔버스
+
+- 캔버스는 표시할 유닛 집합과 그 사이 연결을 보여 준다. 표시 집합을 고르는 방식은 다음과 같다.
+  - drill-down: 컨테이너 하나를 더블클릭해 자식을 표시
+  - 다중 선택: 여러 컨테이너를 선택해 자식을 함께 표시
+  - 제자리 펼치기: 일부 유닛만 그 자리에서 자식으로 펼침
+- 보이는 두 유닛은 각자의 하위 유닛끼리 하나라도 연결되어 있으면 연결선으로 잇는다.
+- 표시 집합 밖과의 연결은 가장자리에 흐린 노드로 표시하고, 클릭하면 해당 위치로 이동한다.
+- 여러 컨테이너의 자식을 표시할 때는 부모를 상자로 묶는다. 배치는 ELK.js 계층형 배치를 사용한다.
+- 정사는 굵은 선, proposal은 흐린 점선으로 표시하고, 조건과 outcome은 연결선 라벨로 표시한다.
+- 상태를 지정하면 해당 플롯라인을 강조한다. "정사만 보기"를 켜면 정사 경로만 남는다.
+- 상단에 현재 위치 경로(`main > ACT-2aB1 > SEQ-d4Ef`)를 표시한다.
+- 다른 플롯을 참조하는 조건은 노드 배지로 표시한다.
+- 자동 배치는 기존 노드 순서를 최대한 유지한다.
+- 표시 노드 수가 `limits.canvas_nodes`를 넘으면 경고한다.
+
+### 23.3 그 밖의 화면
+
+| 화면 | 내용 |
+| --- | --- |
+| 라인 뷰 | 플롯라인·세계선을 순서대로 나열 |
+| 타임라인 뷰 | 타임라인 포인트 순서와 플롯라인 순서 비교 |
+| 원고 편집기 | CodeMirror 6 기반. 문법 하이라이트, 캐릭터·변수·outcome·커맨드 자동완성, 진단 표시, ID 흐리게 표시, 프리셋 미리보기와 diff |
+| 엔티티·관계·변수 편집 | 스키마에서 생성한 입력 폼 |
+| 플레이 뷰 | 대사, 선택지, 게임플레이 결과 선택, 상태 확인, 음성·스프라이트 |
+| 번역 뷰 | 언어별 상태 표, 원문과 번역 나란히 보기 |
+
+## 24. CLI
+
+```
+lit init
+lit status | commit | check | migrate
+lit hook install
+lit unit      add | mv | rm | ls | show
+lit link      add | rm | canon | push-down
+lit var       add | ls | search | usage
+lit entity    add | rename | ls | show
+lit rel       add | ls | show
+lit tlp       add | mv | ls
+lit ms        add | render | diff
+lit note      add | ls
+lit ref       add | mv | ls
+lit glossary  add | ls
+lit i18n      status
+lit line
+lit timeline
+lit ctx
+lit search
+lit play      step
+lit scenario  gen | run | verify
+lit export    unity | kit
+lit batch     -f <파일>
+```
+
+- 단일 CLI로 제공한다. 모든 기능이 같은 프로젝트, 확정 흐름, ID 체계를 공유하고 여러 영역에 걸친 명령(`ctx`, `check`, `commit`, `play`)이 많기 때문이다.
+- 모든 명령은 `--json`을 지원하며, 기본 출력은 토큰을 아끼도록 간결하게 만든다.
+- CLI 메시지는 영어로 출력한다.
+- `lit batch`는 구조 변경 여러 개를 한 번에 실행하고, 하나라도 실패하면 전부 되돌린다.
+- capi 스펙을 제공해 `capi overview lit`부터 하위 명령 단위로 단계적으로 확인할 수 있게 한다.
+- 에이전트용 스킬 문서는 명령 단위가 아니라 작업 단위(플롯 기획, 원고 작성, 번역, 검증)로 구성한다.
+- 나중에 분리가 필요하면 `lit-xxx` 실행 파일을 `lit xxx`로 호출하는 확장 방식을 사용해 진입점을 하나로 유지한다.
+
+## 25. 미결 사항
+
+- 원고 문법 확정(15.2는 초안)
+- 한국어 전문 검색 토크나이저, 임베딩 모델(로컬 또는 API)
+- 세계선 후보 자동 선택 정책의 세부 규칙
+- 플롯별로 다른 flow 스키마가 필요한지
+- 캔버스 수동 위치 고정과 저장 방식
+- 순환 구조(루프 연결) 지원 여부
+- Unity 런타임 제공 여부
+- 타임라인 포인트 `label`을 자유 텍스트로 둘지 작중 달력으로 구조화할지
