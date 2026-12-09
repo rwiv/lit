@@ -199,3 +199,43 @@ Tree-sitter 기반으로 구현된 코드 검색 도구. 선언(함수·타입·
 - 브라우저를 실행할 때 특별한 사유가 있는 게 아니라면 headless 모드로 실행한다.
 - 브라우저를 실행할 때 사용자의 실제 userData를 사용하지 않는다.
 - 자동화된 브라우저 테스트는 `Playwright`를 사용해서 작성한다. `Playwright` 테스트는 실행 비용이 높으므로 꼭 필요한 경우에만 추가한다.
+
+## Workspaces
+
+| 워크스페이스 | 이름 | 역할과 참조 규칙 |
+|---|---|---|
+| `packages/core` | `lit-core` | 도메인 로직 전체. 다른 워크스페이스를 참조하지 않는다. Electron main에서도 실행되므로 Node 호환 API만 사용하며, Bun 전용 API(`bun`·`bun:*` 모듈, `Bun` 전역)는 테스트 코드에서만 사용한다 |
+| `packages/cli` | `lit-cli` | `lit` 바이너리. core만 참조하며 Bun 전용 API를 사용할 수 있다 |
+| `packages/desktop` | `lit-desktop` | Electron main·preload와 React renderer. core만 참조하며 Bun 전용 API는 테스트 코드에서만 사용한다. renderer는 core를 `import type`으로만 참조하고, 도메인 연산·파일 접근·검증은 preload API로 main에 요청한다 |
+
+## Development Commands
+
+### Shared Commands
+
+| 명령 | 용도 |
+|---|---|
+| `bun run typecheck` | 타입 체크 |
+| `bun run format` | 코드 포맷팅 |
+| `bun run format:check` | 코드 포맷 검사 |
+| `bun run lint` | oxlint 검사(런타임 경계 규칙 포함) |
+| `bun run check` | oxfmt·oxlint 전체 검사 |
+
+### Test Commands
+
+| 명령 | 용도 |
+|---|---|
+| `bun test` | renderer를 뺀 유닛 테스트(`*.test.ts`) |
+| `bun test --cwd packages/desktop` | renderer 유닛 테스트(happy-dom) |
+| `bun test ./<경로>.itest.ts` | 통합 테스트. 파일 경로를 직접 지정한다 |
+| `bunx playwright test <경로>.e2e.ts` | Electron E2E. `packages/desktop`에서 파일 경로를 지정해 실행한다 |
+
+### Package-specific Commands
+
+| 명령 | 위치 | 용도 |
+|---|---|---|
+| `bun install` | 루트 | 의존성 설치 |
+| `bun run sandbox [<dir>]` | 루트 | 샘플 프로젝트를 git 저장소로 초기화한 임시 디렉터리를 만든다. CLI·GUI 수동 확인은 이 디렉터리에서 하며, 이 저장소 안에서 `lit init`·`lit commit`·`lit hook install`을 실행하지 않는다 |
+| `bun run <저장소 경로>/packages/cli/src/index.ts <args>` | sandbox 디렉터리 | 개발 중 CLI 실행 |
+| `bun run dev` | `packages/desktop` | GUI 개발 실행 |
+| `bun run build:cli` | 루트 | 현재 플랫폼용 `lit` 바이너리를 `dist/`에 만든다 |
+| `bun run package:mac` · `bun run package:win` | 루트 | CLI를 동봉한 OS별 배포물. Windows 배포물은 Windows에서 만든다 |
