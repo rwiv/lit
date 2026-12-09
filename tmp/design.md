@@ -79,6 +79,7 @@ lit은 게임 플롯을 설계하고 실제 게임에 사용할 원고까지 작
 
 - 원본은 `.lit/` 안의 텍스트 파일이며 git으로 이력을 관리한다.
 - SQLite는 검색 인덱스, 스냅샷, 임베딩을 담는 캐시다. `.lit/cache/`에 저장하고 gitignore하며, 언제든 파일에서 다시 만들 수 있다.
+  - 캐시 스키마가 바뀌면 마이그레이션하지 않고 다시 만든다. 이때 스냅샷은 git HEAD 기준으로 복원되고(4.4) 임베딩은 다시 생성된다.
 - 에이전트는 파일을 직접 편집하고, 사람은 GUI로만 편집한다. 파일 형식은 에이전트와 lit을 기준으로 정한다.
 - 무결성은 커밋 흐름(4장)이 검증한다.
 - CLI는 현재 디렉터리에서 상위로 올라가며 `.lit/`을 찾아 프로젝트 루트를 정한다. 게임 프로젝트 루트에는 lit 파일을 만들지 않는다.
@@ -1230,14 +1231,66 @@ core 주요 모듈:
 | i18n | 번역 테이블, 용어집, 번역 검증 |
 | export | Unity·kit 내보내기 |
 
-### 22.2 런타임 경계
+### 22.2 기술 스택
+
+| 영역 | 기술 | 용도 |
+| --- | --- | --- |
+| 공통 | TypeScript, bun workspaces | 언어, 모노레포 |
+| | Zod | 스키마 검증, lit이 소유한 형식의 JSON Schema 생성, kit 매니페스트 검증 |
+| core | yaml | YAML·frontmatter 파싱과 표준 서식 직렬화 |
+| | drizzle-orm | 캐시 DB 접근 |
+| | SQLite FTS5, sqlite-vec | 전문 검색, 시맨틱 검색(sqlite-vec는 미결) |
+| | quickjs-emscripten | JS 조건 샌드박스 |
+| | diff | `lit ms diff` 등 사람이 읽는 텍스트 diff 출력 |
+| | fractional-indexing | 타임라인 포인트 `order` 키(미결) |
+| cli | commander | 명령·옵션 파싱 |
+| | bun:sqlite | SQLite 드라이버 |
+| desktop main | Electron | 앱 런타임 |
+| | better-sqlite3 | SQLite 드라이버 |
+| | chokidar | 파일 변경 감시 |
+| desktop renderer | React, Tailwind CSS, shadcn/ui | UI, 스타일, 기본 컴포넌트 |
+| | TanStack Query | IPC 데이터 조회, 파일 변경 시 캐시 무효화 |
+| | TanStack Router | 화면 전환과 이동 이력 |
+| | Zustand | UI 상태 |
+| | React Flow(`@xyflow/react`), ELK.js | 캔버스, 자동 배치 |
+| | TipTap | 원고 편집기 |
+| | `@tiptap/markdown` | 마크다운 본문 편집(미결) |
+| | CodeMirror 6 | 조건식·effect 입력 |
+| | headless-tree | 사이드바 트리 |
+| | dnd-kit | 블록 이동, 타임라인 포인트 순서 변경 |
+| | TanStack Table, TanStack Virtual | 표, 목록 가상화 |
+| 빌드·배포 | electron-vite, electron-builder | Electron 빌드, macOS·Windows 패키징 |
+| 개발 도구 | tsc, oxlint, oxfmt | 타입 검사, 린트, 포맷 |
+| 테스트 | bun test | 유닛 테스트 |
+| | happy-dom, React Testing Library | 프론트엔드 테스트 |
+| | MSW | 임베딩 엔드포인트 모킹. renderer는 IPC로 통신하므로 IPC 계층을 모킹한다 |
+| | fast-check | 직렬화 왕복, 파서, ID 보정의 불변식 검증 |
+| | Playwright | Electron E2E |
+
+라이브러리 없이 직접 구현하는 것:
+
+- 조건식·effect 파서, 원고 파서: 조건식은 C#으로 옮길 수 있어야 하고, 원고 문법은 들여쓰기 기반이다.
+- frontmatter 분리: 마크다운 본문을 그대로 보존해야 한다.
+- 랜덤 ID: 접두어, 길이, 충돌 시 재발급은 lit 규칙이다. 문자 편향이 없도록 248 이상인 바이트를 버리고 다시 뽑는다.
+- 원자적 쓰기: Windows에서 rename이 EPERM·EBUSY·EACCES로 실패하면 재시도한다. GUI의 자기 쓰기 이벤트 무시와 `lit batch` 롤백도 같은 저장 계층에서 처리한다.
+- 원고 ID 보정 매칭(4.3): 텍스트가 바뀐 블록을 짝지어야 하므로 유사도 점수 기반 정렬과 애매한 짝 판정이 필요하다.
+- link 그래프 알고리즘: 순환 검사, 위상 정렬, 도달 가능성
+- 하이브리드 검색 순위 결합: RRF(Reciprocal Rank Fusion)
+- 임베딩 호출: `fetch`로 OpenAI 호환 `/embeddings`를 호출한다.
+- 토큰 추정(`lit ctx --budget`): 대상 모델의 토크나이저를 알 수 없으므로 문자 종류별 계수로 추정하고 여유분을 더한다.
+- 스키마 기반 폼: GUI 편집은 바로 저장되어 제출 단계가 없으므로 필드 타입별 컴포넌트 매핑, Zod 검증, 디바운스 저장으로 구성한다.
+- Unity 내보내기(CSV, C#): CSV 인용 규칙과 Unity Localization 헤더 형식만 맞추면 된다.
+- git 연동: 시스템 git을 `child_process`로 호출한다.
+
+### 22.3 런타임 경계
 
 - Electron main은 Node.js에서 실행되므로 core는 Node 호환 API만 사용한다. Bun 전용 API는 cli 패키지에서만 사용한다.
-- SQLite 드라이버처럼 런타임마다 다른 부분은 어댑터로 분리한다.
-- SQLite 어댑터는 확장 로딩(sqlite-vec)을 지원해야 한다. macOS의 bun:sqlite는 시스템 SQLite를 사용하는데 시스템 SQLite가 확장 로딩을 막으므로, `Database.setCustomSQLite()`로 별도 SQLite를 지정한다. Electron 쪽도 확장 로딩을 지원하는 드라이버를 사용한다.
+- SQLite 드라이버처럼 런타임마다 다른 부분은 어댑터로 분리한다. 드라이버는 cli에서 bun:sqlite, desktop에서 better-sqlite3를 사용하며, core는 drizzle로 접근해 드라이버 차이를 감춘다.
+- drizzle 스키마로 정의할 수 없는 FTS5·vec0 가상 테이블과 해당 질의는 SQL로 직접 작성한다.
+- SQLite 어댑터는 확장 로딩(sqlite-vec)을 지원해야 한다. macOS의 bun:sqlite는 시스템 SQLite를 사용하는데 시스템 SQLite가 확장 로딩을 막으므로, `Database.setCustomSQLite()`로 별도 SQLite를 지정한다. better-sqlite3는 확장 로딩을 지원한다.
 - QuickJS(wasm)는 Bun과 Electron에서 같게 동작한다.
 
-### 22.3 CLI와 GUI
+### 22.4 CLI와 GUI
 
 - 둘은 직접 통신하지 않고 파일을 공유한다. GUI는 파일 변경을 감시해 반영한다.
 - GUI에서 편집 중인 파일이 외부에서 바뀌면 충돌을 알리고 사용자가 선택하게 한다.
@@ -1351,11 +1404,14 @@ lit batch     -f <파일>
 
 - 원고 문법 결정(15.2는 초안)
 - 임베딩 모델 선택(실제 원고로 한국어 검색 품질을 비교해 결정)
+- 벡터 저장 방식: sqlite-vec 또는 임베딩 BLOB 저장 + JS 전수 검색. 후자를 택하면 SQLite 확장 로딩과 macOS용 별도 SQLite 동봉(22.3)이 필요 없고, 하이브리드 결합은 JS에서 처리한다
 - 한국어 형태소 분석기(Kiwi wasm 등) 도입 여부
 - 번역문 검색 지원 여부
 - 세계선 후보 자동 선택 정책의 세부 규칙
 - 플롯별로 다른 flow 스키마가 필요한지
 - 캔버스 수동 위치 고정과 저장 방식
+- 마크다운 본문 편집 방식: TipTap WYSIWYG 또는 CodeMirror 마크다운 편집. WYSIWYG은 직렬화할 때 마크다운 서식을 정규화하므로 본문 보존 원칙(3.1)과 충돌할 수 있다
 - 순환 구조(루프 link) 지원 여부
 - Unity 런타임 제공 여부
 - 타임라인 포인트 `label`을 자유 텍스트로 둘지 작중 달력으로 구조화할지
+- 타임라인 포인트 `order` 키 유지 여부(9.1). 목록 순서로 대신하면 fractional indexing이 필요 없고, 에이전트가 파일을 직접 편집해 포인트를 끼워 넣을 수 있다
