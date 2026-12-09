@@ -1,0 +1,8 @@
+settings:
+  skills:
+    commandapi-spec: off
+    capi-producer: off
+    frontend-layers: on
+    figment-dc: on
+    # agent-electron: on
+    # agent-desktop: on
