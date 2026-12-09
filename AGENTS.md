@@ -132,6 +132,14 @@ Windows 개발 환경으로 전환하는 데는 비용이 크므로 다음 원�
   - Windows 작업을 개발 후반부로 최대한 몰아, 전환 이후 Windows와 무관한 작업이 남지 않도록 계획을 설계한다. 그럼에도 Windows와 무관한 작업이 길게 남는다면 `macOS → Windows → macOS → ...`를 허용한다.
 - macOS-Windows 간 회귀 테스트는 전체 개발 완료 후 필요에 따라 선택적으로 진행하므로 개발 계획에서 제외한다. macOS-Linux 간 회귀 테스트는 macOS에서 Docker로 실행할 수 있는 경우에만 허용한다.
 
+## Desktop App Development
+
+- 패키징·배포 OS: macOS, Windows
+- 패키징·배포 대상 OS마다 배포 산출물을 생성하기 위한 명령이나 스크립트가 제공되어야 한다.
+- 빌드한 앱을 호스트 시스템에 설치해야 하는 경우, 설치 전에 사용자 허가를 받는다.
+- 앱 창을 띄워야 하는 작업은 기본적으로 `agent-electron`을 사용하며, 특별한 사유가 있는 게 아니라면 hidden 모드로 실행한다.
+- `agent-electron`으로 커버하기 힘든 작업은 `agent-desktop`을 사용한다.
+
 ## Design Artifacts
 
 - `artifacts/`에는 구현 시 참고하기위한 Figment Design Artifacts가 위치한다.

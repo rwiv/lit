@@ -1,7 +1,7 @@
 application:
   languages: ["typescript"]
   interfaces: ["gui", "cli"]
-  # platforms: ["desktop"]
+  platforms: ["desktop"]
   os: ["macos", "windows"]
 development:
   frontend:

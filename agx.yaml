@@ -4,5 +4,5 @@ settings:
     capi-producer: off
     frontend-layers: on
     figment-dc: on
-    # agent-electron: on
-    # agent-desktop: on
+    agent-electron: on
+    agent-desktop: on
