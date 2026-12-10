@@ -1028,19 +1028,22 @@ replacements:
 ### 15.1 패키지
 
 ```
+apps/
+├─ cli          # kit-cli: kit 바이너리(bun build --compile)
+└─ desktop      # kit-desktop: Electron main·preload + React renderer
 packages/
-├─ core      # kit-core: core 메커니즘
-├─ story     # kit-story: story 도메인
-├─ app       # kit-app: 도메인 조립과 통합 층
-├─ cli       # kit-cli: kit 바이너리(bun build --compile)
-└─ desktop   # kit-desktop: Electron main·preload + React renderer
-skills/      # kit을 사용하는 에이전트용 스킬 문서 원본(17장)
+├─ core         # kit-core: core 메커니즘
+├─ story        # kit-story: story 도메인
+└─ integration  # kit-integration: 도메인 조립과 통합 층
+skills/         # kit을 사용하는 에이전트용 스킬 문서 원본(17장)
 fixtures/
-└─ sample/   # 개발·테스트용 샘플 프로젝트(15.6)
+└─ sample/      # 개발·테스트용 샘플 프로젝트(15.6)
 ```
 
-- 의존 방향은 `core ← story ← app ← cli, desktop`이다. game과 asset 패키지는 도메인을 설계할 때 추가하며, `core ← game`, `story, game ← asset`, `app → 모든 도메인`이 된다.
-- 패키지 의존이 도메인 의존 방향(1.3)을 강제한다. story 패키지는 다른 도메인 패키지를 import하지 않는다.
+- `apps/`에는 배포물(바이너리, 데스크톱 앱)을, `packages/`에는 라이브러리를 둔다. `apps/`는 `packages/`를 참조하고, `packages/`는 `apps/`를 참조하지 않는다.
+- 의존 방향은 `core ← story ← integration ← cli, desktop`이다. game과 asset 패키지는 도메인을 설계할 때 `packages/`에 추가하며, `core ← game`, `story, game ← asset`, `integration → 모든 도메인`이 된다.
+- 패키지 의존이 도메인 의존 방향(1.3)을 강제한다. 도메인 패키지끼리는 import하지 않으며, asset만 예외로 story와 game을 import한다.
+- 도메인 조립(도메인 등록, 검증기 연결, 통합 층 기능)은 integration만 담당한다. cli와 desktop은 integration을 통해 도메인 기능을 사용하고, core와 도메인 패키지에서는 타입과 순수 유틸리티(주소 해석 등)만 직접 가져온다.
 - 워크스페이스 이름에는 npm 스코프를 붙이지 않는다.
 
 core 주요 모듈:
@@ -1072,7 +1075,7 @@ story 주요 모듈:
 | engine | 실행 엔진, 플레이라인, 중간 시작, 시나리오 실행, 시뮬레이션 |
 | agent | exemplar, 관련 변수 선별, audit 입력 조립 |
 
-app 주요 모듈:
+integration 주요 모듈:
 
 | 모듈 | 역할 |
 | --- | --- |
@@ -1139,8 +1142,8 @@ app 주요 모듈:
 
 ### 15.3 런타임 경계
 
-- Electron main은 Node.js에서 실행되므로 core, 도메인 패키지, app, desktop은 Node 호환 API만 사용한다. Bun 전용 API(`bun`·`bun:*` 모듈, `Bun` 전역)는 cli 패키지와 테스트 코드에서만 사용한다. 테스트도 Bun에서 실행되어 위반이 Electron에서 실행하기 전까지 드러나지 않으므로, lint가 cli를 뺀 패키지의 테스트 외 코드에서 Bun 전용 API를 금지한다.
-- renderer는 core, 도메인 패키지, app을 타입으로만 참조하고(`import type`), 도메인 연산·파일 접근·검증은 preload API로 main에 요청한다. 이 패키지들에는 파일 시스템, SQLite, 자식 프로세스에 의존하는 모듈이 섞여 있어 renderer 번들에 포함할 수 없기 때문이다. renderer에서 바로 실행해야 하는 순수 로직이 생기면 해당 패키지에 브라우저 호환 진입점을 따로 만든다.
+- Electron main은 Node.js에서 실행되므로 `packages/`의 모든 패키지와 desktop은 Node 호환 API만 사용한다. Bun 전용 API(`bun`·`bun:*` 모듈, `Bun` 전역)는 cli와 테스트 코드에서만 사용한다. 테스트도 Bun에서 실행되어 위반이 Electron에서 실행하기 전까지 드러나지 않으므로, lint가 cli를 뺀 워크스페이스의 테스트 외 코드에서 Bun 전용 API를 금지한다.
+- renderer는 `packages/`의 패키지를 타입으로만 참조하고(`import type`), 도메인 연산·파일 접근·검증은 preload API로 main에 요청한다. 이 패키지들에는 파일 시스템, SQLite, 자식 프로세스에 의존하는 모듈이 섞여 있어 renderer 번들에 포함할 수 없기 때문이다. renderer에서 바로 실행해야 하는 순수 로직이 생기면 해당 패키지에 브라우저 호환 진입점을 따로 만든다.
 - 외부 생성 서비스(asset)는 HTTP로 호출한다. 오래 걸리는 작업의 대기열은 로컬 상태(3.6)에 저장해 CLI 프로세스가 끝나도 이어서 조회할 수 있게 한다.
 - SQLite 드라이버처럼 런타임마다 다른 부분은 어댑터로 분리한다. 드라이버는 cli에서 bun:sqlite, desktop에서 better-sqlite3를 사용하며, core는 drizzle로 접근해 드라이버 차이를 감춘다.
 - core 테스트는 projection·캐시 DB에 bun:sqlite를 사용한다. better-sqlite3는 Electron ABI로 빌드되어 Bun에서 로드할 수 없으므로 desktop 어댑터는 통합 테스트(15.5)로 확인한다.
@@ -1165,7 +1168,7 @@ app 주요 모듈:
 | E2E | `*.e2e.ts` | Playwright로 실행하는 Electron GUI 흐름 |
 
 - 시스템 git 호출을 유닛 테스트에 포함한다. 커밋, 스냅샷, 확인 기준점이 모두 git에 의존하므로, 통합 테스트로 분류하면 핵심 흐름 대부분을 자유롭게 실행할 수 없게 된다.
-- 유닛 테스트는 루트에서 `bun test`로 실행한다. renderer 테스트는 happy-dom이 전역 환경을 브라우저처럼 바꾸므로 다른 유닛 테스트와 분리해 `bun test --cwd packages/desktop`으로 실행한다.
+- 유닛 테스트는 루트에서 `bun test`로 실행한다. renderer 테스트는 happy-dom이 전역 환경을 브라우저처럼 바꾸므로 다른 유닛 테스트와 분리해 `bun test --cwd apps/desktop`으로 실행한다.
 - 통합 테스트와 E2E는 파일 경로를 지정해 실행한다. `bun test`는 `*.itest.ts`를 수집하지 않는다.
 - Playwright 기본 파일명인 `*.spec.ts`는 사용하지 않는다. `bun test`가 `*.spec.*`도 테스트 파일로 수집하기 때문이다.
 - 테스트 preload는 `KIT_CONFIG_DIR`을 임시 디렉터리로 지정해, 개발자의 사용자 설정과 실제 임베딩 엔드포인트, 외부 생성 서비스를 사용하지 않게 한다.
@@ -1174,7 +1177,7 @@ app 주요 모듈:
 
 - CLI는 상위 디렉터리로 올라가며 `.kit/project.yaml`을 찾고, 스냅샷과 확인 기준점을 프로젝트가 속한 git 저장소의 `refs/kit/*`에 기록하며, `kit hook install`은 해당 저장소의 hook을 수정한다. 따라서 kit 저장소 안의 디렉터리에서 CLI를 실행하면 kit 저장소의 git이 바뀐다. 개발 중 CLI·GUI 확인은 저장소 밖의 임시 프로젝트에서 한다.
 - `fixtures/sample/`은 story 데이터(플롯, 원고, reaction set, 텍스트 문서, 번역)를 포함한 샘플 프로젝트다. game과 asset 샘플은 도메인을 구현할 때 추가한다. `bun run sandbox [<dir>]`은 샘플을 임시 디렉터리에 복사하고 git 저장소로 초기화해 첫 git 커밋까지 만든다. 통합 테스트와 E2E도 샘플을 임시 디렉터리에 복사해 사용한다.
-- 개발 중 CLI는 임시 프로젝트 디렉터리에서 `bun run <저장소 경로>/packages/cli/src/index.ts <args>`로 실행한다.
+- 개발 중 CLI는 임시 프로젝트 디렉터리에서 `bun run <저장소 경로>/apps/cli/src/index.ts <args>`로 실행한다.
 - GUI는 실행 인자로 받은 프로젝트를 바로 연다(16.3). 개발 실행에서도 열기 대화상자를 거치지 않고 임시 프로젝트를 열 수 있다.
 
 ### 15.7 빌드와 배포
